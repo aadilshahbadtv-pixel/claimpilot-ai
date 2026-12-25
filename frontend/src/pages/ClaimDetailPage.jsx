@@ -1,0 +1,379 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import {
+  AlertCircle,
+  CheckCircle2,
+  Copy,
+  Download,
+  ExternalLink,
+  GitBranch,
+  Loader2,
+  Mail,
+  Play,
+  ShieldQuestion,
+  Trash2,
+} from 'lucide-react';
+import { api } from '../services/api';
+import { copyToClipboard, isSafeExternalUrl } from '../utils/formatters';
+
+const CLAIM_STATUSES = [
+  'draft',
+  'investigation_in_progress',
+  'additional_evidence_required',
+  'assessment_completed',
+  'claim_package_prepared',
+  'submitted_by_user',
+  'awaiting_manufacturer_response',
+  'accepted',
+  'rejected',
+  'resolved',
+  'archived',
+];
+
+export function ClaimDetailPage() {
+  const { claimId } = useParams();
+  const navigate = useNavigate();
+  const [claim, setClaim] = useState(null);
+  const [agentLive, setAgentLive] = useState(null);
+  const [tab, setTab] = useState('overview');
+  const [loading, setLoading] = useState(true);
+  const [running, setRunning] = useState(false);
+  const [error, setError] = useState(null);
+  const [copied, setCopied] = useState('');
+  const [issueForm, setIssueForm] = useState({
+    issue_description: '',
+    issue_start_date: '',
+    reported_damage: 'unknown',
+    liquid_damage: 'unknown',
+    previous_repair_details: 'unknown',
+    modifications: 'unknown',
+    extended_warranty_provider: '',
+  });
+  const [rejText, setRejText] = useState('');
+  const [emailPurpose, setEmailPurpose] = useState('warranty_claim');
+  const [emailRecipient, setEmailRecipient] = useState('');
+  const pollRef = useRef(null);
+
+  const stopPoll = () => {
+    if (pollRef.current) {
+      window.clearInterval(pollRef.current);
+      pollRef.current = null;
+    }
+  };
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      const data = await api.getPersistentClaim(claimId);
+      setClaim(data);
+      setIssueForm({
+        issue_description: data.issue_description || '',
+        issue_start_date: data.issue_start_date || '',
+        reported_damage: data.reported_damage || 'unknown',
+        liquid_damage: data.liquid_damage || 'unknown',
+        previous_repair_details: data.previous_repair_details || 'unknown',
+        modifications: data.modifications || 'unknown',
+        extended_warranty_provider: data.extended_warranty_provider || '',
+      });
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [claimId]);
+
+  useEffect(() => {
+    load();
+    return () => stopPoll();
+  }, [load]);
+
+  const startInvestigation = async (e) => {
+    e?.preventDefault();
+    setError(null);
+    if (issueForm.issue_description.trim().length < 10) {
+      setError('Describe the product issue in at least 10 characters.');
+      return;
+    }
+    setRunning(true);
+    setTab('agent');
+    try {
+      await api.updatePersistentClaim(claimId, issueForm);
+      const st = await api.startPersistentInvestigation(claimId);
+      setAgentLive(st);
+      stopPoll();
+      pollRef.current = window.setInterval(async () => {
+        try {
+          const cur = await api.getAgentStatus(claimId);
+          setAgentLive(cur);
+          if (cur.run_state === 'completed' || cur.run_state === 'failed' || cur.run_state === 'cancelled') {
+            stopPoll();
+            setRunning(false);
+            await load();
+            if (cur.run_state === 'completed') setTab('assessment');
+          }
+        } catch {
+          stopPoll();
+          setRunning(false);
+        }
+      }, 500);
+    } catch (err) {
+      setError(err.message);
+      setRunning(false);
+    }
+  };
+
+  const handleStatusChange = async (newStatus) => {
+    const updated = await api.updatePersistentClaim(claimId, { claim_status: newStatus });
+    setClaim(updated);
+  };
+
+  const handleToggleAction = async (idx, checked) => {
+    const next = { ...(claim.action_plan_state || {}), [String(idx)]: checked };
+    const updated = await api.updatePersistentClaim(claimId, { action_plan_state: next });
+    setClaim(updated);
+  };
+
+  const handleGenerateEmail = async () => {
+    setError(null);
+    try {
+      await api.generatePersistentEmail(claimId, { purpose: emailPurpose, recipient: emailRecipient || null });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleSaveEmailEdit = async () => {
+    if (!claim?.email_draft) return;
+    await api.updatePersistentClaim(claimId, { email_draft: claim.email_draft });
+    setCopied('saved');
+    setTimeout(() => setCopied(''), 2000);
+  };
+
+  const handleRejection = async (e) => {
+    e.preventDefault();
+    setError(null);
+    try {
+      await api.analyzePersistentRejection(claimId, { rejection_reason: rejText });
+      await load();
+    } catch (err) {
+      setError(err.message);
+    }
+  };
+
+  const handleCopy = async (key, text) => {
+    await copyToClipboard(text);
+    setCopied(key);
+    setTimeout(() => setCopied(''), 2000);
+  };
+
+  if (loading) return <div className="card loading-card"><div className="spinner" /></div>;
+  if (!claim) return <div className="alert alert-error">{error || 'Claim not found.'}</div>;
+
+  const assess = claim.assessment;
+  const emailDraft = claim.email_draft;
+
+  return (
+    <div className="stack-md fade-in">
+      <div className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 12 }}>
+        <div>
+          <div className="inline-actions">
+            <h2 style={{ fontSize: 21, fontWeight: 800 }}>{claim.product_name}</h2>
+            <span className="badge badge-dark font-mono">{claim.claim_reference}</span>
+          </div>
+          <p className="text-muted text-sm mt-2">
+            Warranty: <strong>{claim.warranty_status}</strong> · Assessment: <strong>{claim.preliminary_eligibility.replaceAll('_', ' ')}</strong>
+          </p>
+        </div>
+
+        <div className="inline-actions">
+          <select className="select" style={{ width: 220 }} value={claim.claim_status} onChange={(e) => handleStatusChange(e.target.value)} aria-label="Claim status">
+            {CLAIM_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}
+          </select>
+          {assess && (
+            <a href={api.getPersistentClaimPdfUrl(claimId)} className="btn btn-primary btn-sm" download>
+              <Download size={14} /> PDF Report
+            </a>
+          )}
+          <button
+            type="button"
+            className="btn btn-danger-outline btn-sm"
+            onClick={async () => {
+              if (!window.confirm('Delete this claim permanently?')) return;
+              await api.deletePersistentClaim(claimId);
+              navigate('/claims');
+            }}
+          >
+            <Trash2 size={14} />
+          </button>
+        </div>
+      </div>
+
+      {error && <div className="alert alert-error"><AlertCircle size={18} className="alert-icon" /><div>{error}</div></div>}
+
+      <div className="tabs">
+        {[
+          { id: 'overview', label: 'Issue & Run' },
+          { id: 'agent', label: 'Agent Activity' },
+          { id: 'assessment', label: 'Assessment & Sources' },
+          { id: 'documents', label: 'Email & PDF' },
+          { id: 'rejection', label: 'Rejection Assist' },
+          { id: 'timeline', label: 'History' },
+        ].map((t) => (
+          <button key={t.id} type="button" className={`tab-btn ${tab === t.id ? 'active' : ''}`} onClick={() => setTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === 'overview' && (
+        <form className="card stack-md" onSubmit={startInvestigation}>
+          <label className="field">
+            <span className="field-label">Describe the product issue *</span>
+            <textarea className="textarea" required value={issueForm.issue_description} onChange={(e) => setIssueForm((p) => ({ ...p, issue_description: e.target.value }))} placeholder="Describe observable symptoms, onset, and usage..." />
+          </label>
+          <div className="form-grid-3">
+            <label className="field"><span className="field-label">Issue start date</span><input type="date" className="input" value={issueForm.issue_start_date} onChange={(e) => setIssueForm((p) => ({ ...p, issue_start_date: e.target.value }))} /></label>
+            <label className="field"><span className="field-label">Physical damage</span><select className="select" value={issueForm.reported_damage} onChange={(e) => setIssueForm((p) => ({ ...p, reported_damage: e.target.value }))}><option value="unknown">Not sure</option><option value="no">No</option><option value="yes">Yes</option></select></label>
+            <label className="field"><span className="field-label">Liquid damage</span><select className="select" value={issueForm.liquid_damage} onChange={(e) => setIssueForm((p) => ({ ...p, liquid_damage: e.target.value }))}><option value="unknown">Not sure</option><option value="no">No</option><option value="yes">Yes</option></select></label>
+          </div>
+          <div className="inline-actions">
+            <button type="submit" className="btn btn-primary" disabled={running}>
+              {running ? <><Loader2 size={15} style={{ animation: 'spin 0.9s linear infinite' }} /> Running Agent...</> : <><Play size={15} /> Launch AI Agent Investigation</>}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={() => api.updatePersistentClaim(claimId, issueForm)}>Save Draft</button>
+          </div>
+        </form>
+      )}
+
+      {tab === 'agent' && (
+        <div className="card stack-sm">
+          <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+            <h3 className="card-title">Agent Execution Trace</h3>
+            {agentLive?.run_state && <span className="badge badge-dark">{agentLive.run_state}</span>}
+          </div>
+          {(agentLive?.adaptive_decisions?.length > 0 || assess?.adaptive_decisions?.length > 0) && (
+            <div className="alert alert-warning">
+              <GitBranch size={16} className="alert-icon" />
+              <div className="text-sm">{(agentLive?.adaptive_decisions || assess?.adaptive_decisions || []).join(' · ')}</div>
+            </div>
+          )}
+          {(agentLive?.steps || claim.agent_activity || []).map((s, i) => (
+            <div key={i} className="card-subtle">
+              <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+                <strong>{s.title} <span className="font-mono text-muted" style={{ fontSize: 11.5 }}>({s.tool_name})</span></strong>
+                <span className="badge badge-neutral">{s.status}</span>
+              </div>
+              <div className="text-muted text-sm mt-2">{s.result_summary || s.activity_summary || s.action_summary}</div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {tab === 'assessment' && (
+        assess ? (
+          <div className="stack-md">
+            <div className="card stack-sm">
+              <h3 className="card-title">Preliminary Assessment</h3>
+              <p className="text-sm">{assess.eligibility?.summary}</p>
+              <p className="text-muted text-sm">{assess.eligibility?.reasoning}</p>
+            </div>
+            <div className="card stack-sm">
+              <h3 className="card-title">Personalised Action Plan (Saved to Database)</h3>
+              {(claim.recommended_actions || []).map((act, idx) => (
+                <label key={idx} style={{ display: 'flex', gap: 10, alignItems: 'center', fontSize: 14, cursor: 'pointer' }}>
+                  <input type="checkbox" checked={Boolean(claim.action_plan_state?.[String(idx)])} onChange={(e) => handleToggleAction(idx, e.target.checked)} />
+                  <span>{act}</span>
+                </label>
+              ))}
+            </div>
+            <div className="sources-grid">
+              {(claim.research_sources || []).map((s) => (
+                <div key={s.source_id} className="source-card">
+                  <div className="source-card-top">
+                    <span className="source-id">[{s.citation_index}] {s.source_id}</span>
+                    <span className="badge badge-neutral">{s.domain}</span>
+                  </div>
+                  <div className="source-title">{s.title}</div>
+                  <p className="source-excerpt">{s.relevant_finding?.slice(0, 220)}</p>
+                  {isSafeExternalUrl(s.url) && (
+                    <a href={s.url} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }}>
+                      Open Source <ExternalLink size={13} />
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        ) : (
+          <div className="card text-muted text-sm">Run the AI agent investigation first to generate an assessment.</div>
+        )
+      )}
+
+      {tab === 'documents' && (
+        <div className="card stack-md">
+          <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+            <h3 className="card-title">Claim PDF &amp; Email Draft</h3>
+            {assess && (
+              <a href={api.getPersistentClaimPdfUrl(claimId)} className="btn btn-primary btn-sm" download>
+                <Download size={14} /> Download 11-Section A4 PDF
+              </a>
+            )}
+          </div>
+          <div className="form-grid">
+            <label className="field"><span className="field-label">Email type</span><select className="select" value={emailPurpose} onChange={(e) => setEmailPurpose(e.target.value)}><option value="warranty_claim">Initial Warranty Claim</option><option value="warranty_clarification">Terms Clarification</option><option value="inspection_request">Inspection Request</option><option value="rejection_followup">Rejection Follow-Up</option></select></label>
+            <label className="field"><span className="field-label">Recipient email (optional)</span><input type="email" className="input" value={emailRecipient} onChange={(e) => setEmailRecipient(e.target.value)} /></label>
+          </div>
+          <button type="button" className="btn btn-dark btn-sm" style={{ alignSelf: 'flex-start' }} onClick={handleGenerateEmail} disabled={!assess}>
+            <Mail size={14} /> {emailDraft ? 'Regenerate Draft' : 'Generate Email Draft'}
+          </button>
+          {emailDraft && (
+            <div className="stack-sm">
+              <input className="input" value={emailDraft.subject} onChange={(e) => setClaim((p) => ({ ...p, email_draft: { ...p.email_draft, subject: e.target.value } }))} />
+              <textarea className="textarea font-mono" style={{ minHeight: 280, fontSize: 13 }} value={emailDraft.body} onChange={(e) => setClaim((p) => ({ ...p, email_draft: { ...p.email_draft, body: e.target.value } }))} />
+              <div className="inline-actions">
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveEmailEdit}>{copied === 'saved' ? <CheckCircle2 size={14} /> : null} Save Edited Draft</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('email', `Subject: ${emailDraft.subject}\n\n${emailDraft.body}`)}><Copy size={14} /> {copied === 'email' ? 'Copied' : 'Copy Full Email'}</button>
+                <a className="btn btn-secondary btn-sm" href={`mailto:${encodeURIComponent(emailDraft.recipient || '')}?subject=${encodeURIComponent(emailDraft.subject)}&body=${encodeURIComponent(emailDraft.body)}`}>Open Mail Client</a>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'rejection' && (
+        <div className="card stack-md">
+          <div className="inline-actions"><ShieldQuestion size={18} /><h3 className="card-title">Rejected Claim Recovery Assistant</h3></div>
+          <form className="stack-sm" onSubmit={handleRejection}>
+            <textarea className="textarea" required minLength={10} value={rejText} onChange={(e) => setRejText(e.target.value)} placeholder="Paste the manufacturer's rejection email or service job-sheet note..." />
+            <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={!assess}>Analyze Rejection &amp; Draft Follow-Up</button>
+          </form>
+          {claim.rejection_analysis && (
+            <div className="card-subtle stack-sm">
+              <strong>Summary:</strong>
+              <p className="text-sm">{claim.rejection_analysis.summary}</p>
+              <strong>Policy Comparison:</strong>
+              <p className="text-sm text-muted">{claim.rejection_analysis.policy_comparison}</p>
+              <pre className="font-mono text-sm" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>{claim.rejection_analysis.followup_email_body}</pre>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tab === 'timeline' && (
+        <div className="card stack-sm">
+          <h3 className="card-title">Claim History Timeline</h3>
+          {(claim.history || []).map((h) => (
+            <div key={h.id} className="card-subtle">
+              <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+                <strong className="text-sm">{h.new_status.replaceAll('_', ' ')}</strong>
+                <span className="badge badge-neutral">{h.update_source} · {h.created_at.slice(0, 10)}</span>
+              </div>
+              <div className="text-muted text-sm mt-2">{h.note}</div>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

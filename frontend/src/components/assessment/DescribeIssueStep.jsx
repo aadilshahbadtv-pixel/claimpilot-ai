@@ -1,0 +1,200 @@
+import { useState } from 'react';
+import { ArrowLeft, ArrowRight, AlertCircle, Info } from 'lucide-react';
+import { useClaim } from '../../context/ClaimContext';
+
+const TRI_OPTIONS = [
+  { value: 'yes', label: 'Yes' },
+  { value: 'no', label: 'No' },
+  { value: 'unknown', label: 'Not sure' },
+];
+
+function TriStateQuestion({ label, hint, value, onChange, name }) {
+  return (
+    <div className="field">
+      <span className="field-label">{label}</span>
+      {hint && <span className="field-hint">{hint}</span>}
+      <div className="tristate-group" role="radiogroup" aria-label={label}>
+        {TRI_OPTIONS.map((opt) => (
+          <button
+            key={`${name}-${opt.value}`}
+            type="button"
+            role="radio"
+            aria-checked={value === opt.value}
+            className={`tristate-btn ${value === opt.value ? 'selected' : ''}`}
+            onClick={() => onChange(opt.value)}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function DescribeIssueStep() {
+  const {
+    correctedInvoice,
+    issueDescription,
+    updateIssueDescription,
+    issueDetails,
+    updateIssueField,
+    runAssessment,
+    setStep,
+    loading,
+  } = useClaim();
+
+  const [validationError, setValidationError] = useState(null);
+
+  const handleSubmit = (e) => {
+    e.preventDefault();
+    if (issueDescription.trim().length < 10) {
+      setValidationError(
+        'Please describe the observed product issue in at least 10 characters so the agent can investigate relevant warranty terms.'
+      );
+      return;
+    }
+    setValidationError(null);
+    runAssessment();
+  };
+
+  const applyExample = () => {
+    updateIssueDescription(
+      'My Samsung Galaxy S24 battery drains unusually fast, occasionally overheats during normal charging and usage, and has never suffered physical or liquid damage.'
+    );
+    updateIssueField('physical_damage', 'no');
+    updateIssueField('liquid_damage', 'no');
+    updateIssueField('previous_repair', 'no');
+    updateIssueField('modifications', 'no');
+    setValidationError(null);
+  };
+
+  return (
+    <form className="card stack-md" onSubmit={handleSubmit}>
+      <div>
+        <h2 className="card-title">Describe the product issue</h2>
+        <p className="card-subtitle">
+          Preparing claim for <strong>{correctedInvoice.product_name || correctedInvoice.brand || 'your product'}</strong>
+          {correctedInvoice.purchase_date ? ` · Purchased ${correctedInvoice.purchase_date}` : ''}
+        </p>
+      </div>
+
+      <div className="alert alert-info">
+        <Info size={18} className="alert-icon" color="#2563EB" aria-hidden="true" />
+        <div className="alert-content">
+          Describe <strong>observable symptoms</strong>. All answers below are treated as user-reported statements,
+          not independently verified facts. Choosing &ldquo;Not sure&rdquo; tells the agent to reflect uncertainty rather than assuming no damage.
+        </div>
+      </div>
+
+      {validationError && (
+        <div className="alert alert-error" role="alert">
+          <AlertCircle size={18} className="alert-icon" aria-hidden="true" />
+          <div className="alert-content">{validationError}</div>
+        </div>
+      )}
+
+      <label className="field">
+        <span className="field-label">
+          <span>Issue description *</span>
+          <button
+            type="button"
+            className="btn btn-secondary btn-sm"
+            style={{ padding: '4px 10px', fontSize: 12 }}
+            onClick={applyExample}
+          >
+            Use example scenario
+          </button>
+        </span>
+        <textarea
+          className="textarea"
+          value={issueDescription}
+          onChange={(e) => updateIssueDescription(e.target.value)}
+          placeholder="Example: My smartphone has excessive battery drain, occasionally overheats, and has never suffered physical or liquid damage."
+          rows={4}
+          maxLength={2000}
+          required
+        />
+        <span className="field-hint">{issueDescription.length}/2000 characters</span>
+      </label>
+
+      <div className="form-grid">
+        <label className="field">
+          <span className="field-label">When did the issue start? (optional)</span>
+          <input
+            type="date"
+            className="input"
+            value={issueDetails.issue_start_date}
+            onChange={(e) => updateIssueField('issue_start_date', e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span className="field-label">Extended warranty provider (optional)</span>
+          <input
+            type="text"
+            className="input"
+            value={issueDetails.extended_warranty_provider}
+            onChange={(e) => updateIssueField('extended_warranty_provider', e.target.value)}
+            placeholder="e.g., OneAssist, Acko, Samsung Care+"
+          />
+        </label>
+      </div>
+
+      <div className="form-section">
+        <div className="form-section-title">Condition &amp; service history</div>
+        <div className="form-grid">
+          <TriStateQuestion
+            name="physical_damage"
+            label="Is there any physical damage?"
+            hint="Cracks, dents, drops, bent frame, or broken connectors."
+            value={issueDetails.physical_damage}
+            onChange={(v) => updateIssueField('physical_damage', v)}
+          />
+          <TriStateQuestion
+            name="liquid_damage"
+            label="Is there any liquid or moisture damage?"
+            hint="Spills, immersion, rain exposure, or corrosion."
+            value={issueDetails.liquid_damage}
+            onChange={(v) => updateIssueField('liquid_damage', v)}
+          />
+          <TriStateQuestion
+            name="previous_repair"
+            label="Has the product been repaired previously?"
+            hint="Authorised or third-party repair attempts."
+            value={issueDetails.previous_repair}
+            onChange={(v) => updateIssueField('previous_repair', v)}
+          />
+          <TriStateQuestion
+            name="modifications"
+            label="Has the product been modified?"
+            hint="Unauthorised parts, rooting, custom firmware, or opening the enclosure."
+            value={issueDetails.modifications}
+            onChange={(v) => updateIssueField('modifications', v)}
+          />
+        </div>
+      </div>
+
+      <label className="field">
+        <span className="field-label">Additional relevant details (optional)</span>
+        <textarea
+          className="textarea"
+          style={{ minHeight: 80 }}
+          value={issueDetails.additional_details}
+          onChange={(e) => updateIssueField('additional_details', e.target.value)}
+          placeholder="Troubleshooting already tried, error messages shown, accessories involved, etc."
+          maxLength={1500}
+        />
+      </label>
+
+      <div className="actions-bar">
+        <button type="button" className="btn btn-secondary" onClick={() => setStep(2)}>
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>Back to Invoice Details</span>
+        </button>
+        <button type="submit" className="btn btn-primary btn-lg" disabled={loading.assess}>
+          <span>Launch AI Agent Investigation</span>
+          <ArrowRight size={17} aria-hidden="true" />
+        </button>
+      </div>
+    </form>
+  );
+}

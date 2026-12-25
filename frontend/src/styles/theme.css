@@ -1,0 +1,297 @@
+/*
+ * ClaimPilot AI V4 — Centralised 8-Point Design Token & Theme System
+ * Single source of truth for colours, typography, spacing, radii, shadows, and motion.
+ */
+
+:root {
+  /* Typography tokens — consistent sans-serif family */
+  --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,
+    'Helvetica Neue', Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+
+  --text-display: clamp(2.5rem, 5vw, 4.75rem);
+  --text-section: clamp(1.9rem, 3.2vw, 3.25rem);
+  --text-page: clamp(1.45rem, 1.9vw, 1.875rem);
+  --text-h3: clamp(1.125rem, 1.25vw, 1.375rem);
+  --text-body: clamp(0.95rem, 0.92rem + 0.16vw, 1.0625rem);
+  --text-sm: 0.875rem;
+  --text-xs: 0.78rem;
+
+  --leading-tight: 1.08;
+  --leading-snug: 1.25;
+  --leading-body: 1.58;
+  --tracking-tight: -0.03em;
+  --tracking-snug: -0.015em;
+
+  /* 8-point spacing grid (4px optical micro token only where justified) */
+  --space-05: 0.25rem;   /* 4px optical adjustment */
+  --space-1: 0.5rem;     /* 8px */
+  --space-2: 1rem;       /* 16px */
+  --space-3: 1.5rem;     /* 24px */
+  --space-4: 2rem;       /* 32px */
+  --space-5: 2.5rem;     /* 40px */
+  --space-6: 3rem;       /* 48px */
+  --space-7: 3.5rem;     /* 56px */
+  --space-8: 4rem;       /* 64px */
+  --space-9: 4.5rem;     /* 72px */
+  --space-10: 5rem;      /* 80px */
+  --space-12: 6rem;      /* 96px */
+  --space-14: 7rem;      /* 112px */
+  --space-16: 8rem;      /* 128px */
+
+  /* Fluid layout tokens */
+  --page-gutter: clamp(1rem, 4vw, 4rem);
+  --container-max: 1440px;
+  --section-pad-y: clamp(3rem, 5.5vw, 5.5rem);
+  --navbar-height: 68px;
+  --header-height: 60px;
+  --sidebar-width: 248px;
+
+  /* Radii tokens */
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-xl: 22px;
+  --radius-pill: 999px;
+
+  /* Standardised control heights */
+  --btn-h-sm: 36px;
+  --btn-h-md: 42px;
+  --btn-h-lg: 50px;
+  --input-h: 42px;
+
+  /* Motion tokens */
+  --dur-btn: 150ms;
+  --dur-input: 150ms;
+  --dur-tooltip: 180ms;
+  --dur-dropdown: 200ms;
+  --dur-fast: 150ms;
+  --dur-norm: 220ms;
+  --dur-modal: 240ms;
+  --dur-sidebar: 260ms;
+  --dur-theme: 260ms;
+  --dur-slow: 300ms;
+  --dur-enter: 480ms;
+  --dur-footer-glow: 8s;
+  --ease-std: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-emph: cubic-bezier(0.16, 1, 0.3, 1);
+
+  /* Brand signature (preserved ClaimPilot identity) */
+  --brand-dark: #101714;
+  --brand-dark-elev: #17211d;
+  --brand-lime: #c5f467;
+  --brand-lime-hover: #afe94b;
+  --brand-lime-ink: #101411;
+
+  /* Light Theme — soft off-white & lightly tinted mint surfaces (never harsh pure white page bg) */
+  --bg: #f5f8f6;
+  --bg-alt: #edf3ef;
+  --surface: #fcfdfc;
+  --surface-subtle: #edf3ef;
+  --surface-elevated: #fcfdfc;
+  --surface-interactive: #e4ede7;
+  --header-bg: rgba(245, 248, 246, 0.84);
+  --header-bg-solid: rgba(252, 253, 252, 0.94);
+
+  /* Theme-aware subtle environmental ambient gradients */
+  --ambient-bg:
+    radial-gradient(ellipse 60% 50% at 10% 10%, rgba(8, 118, 95, 0.08), transparent 62%),
+    radial-gradient(ellipse 55% 48% at 92% 14%, rgba(197, 244, 103, 0.14), transparent 58%),
+    radial-gradient(ellipse 50% 45% at 80% 90%, rgba(8, 118, 95, 0.06), transparent 60%),
+    var(--bg);
+
+  /* Overlooked Problem highlighted card tokens — adapts cleanly in BOTH themes */
+  --compare-highlight-bg: linear-gradient(155deg, #e7f5ee 0%, #f1f9f4 100%);
+  --compare-highlight-border: rgba(8, 118, 95, 0.28);
+  --compare-highlight-text: #12201b;
+  --compare-highlight-muted: #466055;
+  --compare-highlight-item-bg: rgba(252, 253, 252, 0.88);
+  --compare-highlight-item-border: rgba(8, 118, 95, 0.18);
+  --compare-highlight-accent: #08765f;
+  --compare-highlight-badge-bg: #08765f;
+  --compare-highlight-badge-ink: #fcfdfc;
+
+  /* Privacy visual card (adapts in both themes) */
+  --privacy-visual-bg: linear-gradient(155deg, #e8f5ef 0%, #f4faf6 100%);
+  --privacy-visual-border: rgba(8, 118, 95, 0.24);
+  --privacy-visual-text: #12201b;
+  --privacy-visual-muted: #4a6258;
+  --privacy-visual-icon-bg: rgba(8, 118, 95, 0.12);
+  --privacy-visual-icon-ink: #08765f;
+
+  /* Footer wordmark light sweep tokens */
+  --footer-wordmark-base: #cbd7d1;
+  --footer-wordmark-glow: #08765f;
+  --footer-wordmark-peak: #10a37f;
+
+  --sidebar-bg: #101714;
+  --sidebar-surface: #18221e;
+  --sidebar-border: #223029;
+  --sidebar-text: #f1f6f3;
+  --sidebar-muted: #9bada3;
+
+  --text: #12201b;
+  --text-secondary: #50635a;
+  --text-muted: #64766d;
+  --text-inverse: #f5f8f6;
+
+  --accent: #08765f;
+  --accent-hover: #05604c;
+  --accent-active: #044a3b;
+  --accent-ink: #fcfdfc;
+  --accent-secondary: #08765f;
+  --accent-soft: rgba(8, 118, 95, 0.1);
+  --accent-border: rgba(8, 118, 95, 0.28);
+
+  --cta-bg: #c5f467;
+  --cta-hover: #afe94b;
+  --cta-ink: #101411;
+  --cta-border: #a7dc44;
+
+  --border: #dce6e0;
+  --border-subtle: #e6eee9;
+  --border-strong: #c2d1c8;
+  --input-bg: #fcfdfc;
+  --focus-ring: rgba(8, 118, 95, 0.26);
+  --overlay-bg: rgba(12, 20, 17, 0.54);
+
+  /* Status tokens (WCAG AA) */
+  --success: #15803d;
+  --success-bg: #ecfdf3;
+  --success-border: #b7e4cb;
+  --success-text: #14532d;
+
+  --warning: #b45309;
+  --warning-bg: #fff8eb;
+  --warning-border: #f3cf9c;
+  --warning-text: #8a4208;
+
+  --error: #c81e1e;
+  --error-bg: #fef2f2;
+  --error-border: #f6c2c2;
+  --error-text: #991b1b;
+
+  --info: #1d4ed8;
+  --info-bg: #eff6ff;
+  --info-border: #c5ddfc;
+  --info-text: #1e3a8a;
+
+  /* Chart tokens */
+  --chart-1: #08765f;
+  --chart-2: #84cc16;
+  --chart-3: #d97706;
+  --chart-4: #2563eb;
+  --chart-5: #dc2626;
+  --chart-6: #64748b;
+
+  /* Elevation */
+  --shadow-xs: 0 1px 2px rgba(18, 32, 27, 0.04);
+  --shadow-sm: 0 2px 8px rgba(18, 32, 27, 0.06);
+  --shadow-md: 0 10px 28px rgba(18, 32, 27, 0.08);
+  --shadow-lg: 0 22px 54px rgba(18, 32, 27, 0.13);
+}
+
+[data-theme='dark'] {
+  --bg: #0b1210;
+  --bg-alt: #0f1815;
+  --surface: #121c18;
+  --surface-subtle: #182520;
+  --surface-elevated: #1d2c26;
+  --surface-interactive: #23352e;
+  --header-bg: rgba(11, 18, 16, 0.78);
+  --header-bg-solid: rgba(15, 24, 21, 0.94);
+
+  --ambient-bg:
+    radial-gradient(ellipse 60% 50% at 12% 14%, rgba(94, 229, 174, 0.1), transparent 60%),
+    radial-gradient(ellipse 52% 46% at 90% 16%, rgba(197, 244, 103, 0.08), transparent 58%),
+    radial-gradient(ellipse 48% 44% at 78% 88%, rgba(94, 229, 174, 0.07), transparent 60%),
+    var(--bg);
+
+  /* Highlighted card in dark mode */
+  --compare-highlight-bg: linear-gradient(155deg, #13211b 0%, #172a22 100%);
+  --compare-highlight-border: rgba(197, 244, 103, 0.28);
+  --compare-highlight-text: #f1f8f5;
+  --compare-highlight-muted: #a6bbb0;
+  --compare-highlight-item-bg: #172620;
+  --compare-highlight-item-border: #273b32;
+  --compare-highlight-accent: #c5f467;
+  --compare-highlight-badge-bg: #101714;
+  --compare-highlight-badge-ink: #c5f467;
+
+  /* Privacy visual card in dark mode */
+  --privacy-visual-bg: linear-gradient(155deg, #111c18 0%, #162620 100%);
+  --privacy-visual-border: #273a32;
+  --privacy-visual-text: #f1f8f5;
+  --privacy-visual-muted: #a8bbb1;
+  --privacy-visual-icon-bg: rgba(197, 244, 103, 0.14);
+  --privacy-visual-icon-ink: #c5f467;
+
+  /* Footer wordmark light sweep tokens (dark) */
+  --footer-wordmark-base: #1f2e28;
+  --footer-wordmark-glow: #5ee5ae;
+  --footer-wordmark-peak: #c5f467;
+
+  --sidebar-bg: #080e0c;
+  --sidebar-surface: #131e1a;
+  --sidebar-border: #1e2d26;
+  --sidebar-text: #eff6f2;
+  --sidebar-muted: #98aba1;
+
+  --text: #f1f8f5;
+  --text-secondary: #a8bab3;
+  --text-muted: #84998f;
+  --text-inverse: #0b1210;
+
+  --accent: #c5f467;
+  --accent-hover: #d5f98c;
+  --accent-active: #b2e64b;
+  --accent-ink: #101411;
+  --accent-secondary: #5ee5ae;
+  --accent-soft: rgba(197, 244, 103, 0.13);
+  --accent-border: rgba(197, 244, 103, 0.34);
+
+  --cta-bg: #c5f467;
+  --cta-hover: #d5f98c;
+  --cta-ink: #101411;
+  --cta-border: #b3e252;
+
+  --border: #24352d;
+  --border-subtle: #1a2822;
+  --border-strong: #32493f;
+  --input-bg: #0e1714;
+  --focus-ring: rgba(197, 244, 103, 0.32);
+  --overlay-bg: rgba(4, 8, 6, 0.72);
+
+  --success: #4ade80;
+  --success-bg: rgba(21, 128, 61, 0.2);
+  --success-border: rgba(74, 222, 128, 0.34);
+  --success-text: #86efac;
+
+  --warning: #fbbf24;
+  --warning-bg: rgba(180, 83, 9, 0.2);
+  --warning-border: rgba(251, 191, 36, 0.34);
+  --warning-text: #fde68a;
+
+  --error: #f87171;
+  --error-bg: rgba(200, 30, 30, 0.2);
+  --error-border: rgba(248, 113, 113, 0.34);
+  --error-text: #fecaca;
+
+  --info: #60a5fa;
+  --info-bg: rgba(29, 78, 216, 0.2);
+  --info-border: rgba(96, 165, 250, 0.34);
+  --info-text: #bfdbfe;
+
+  --chart-1: #4ade80;
+  --chart-2: #c5f467;
+  --chart-3: #fbbf24;
+  --chart-4: #60a5fa;
+  --chart-5: #f87171;
+  --chart-6: #94a3b8;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.32);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.34);
+  --shadow-md: 0 12px 32px rgba(0, 0, 0, 0.44);
+  --shadow-lg: 0 24px 60px rgba(0, 0, 0, 0.56);
+}
