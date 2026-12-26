@@ -120,7 +120,7 @@ export function VerifyDetailsStep() {
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
                   <strong style={{ fontSize: 13.5 }}>{cand.product_name || `Product ${idx + 1}`}</strong>
-                  {selectedCandidateIdx === idx && <CheckCircle2 size={16} color="#16834B" aria-hidden="true" />}
+                  {selectedCandidateIdx === idx && <CheckCircle2 size={16} color="var(--success)" aria-hidden="true" />}
                 </div>
                 <div className="text-muted text-sm mt-2">
                   {[cand.brand, cand.model_number].filter(Boolean).join(' · ') || 'No model specified'}

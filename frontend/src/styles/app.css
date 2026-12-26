@@ -150,6 +150,8 @@
   height: var(--header-height);
   flex-shrink: 0;
   background: var(--header-bg-solid);
+  backdrop-filter: var(--header-blur);
+  -webkit-backdrop-filter: var(--header-blur);
   border-bottom: 1px solid var(--border);
   padding-inline: clamp(1rem, 2vw, 1.5rem);
   display: flex;
@@ -157,6 +159,12 @@
   justify-content: space-between;
   gap: var(--space-2);
   z-index: 25;
+}
+
+@supports not (backdrop-filter: blur(1px)) {
+  .app-topbar {
+    background: var(--bg);
+  }
 }
 
 .app-scroll-area {

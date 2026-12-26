@@ -1,23 +1,25 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import {
-  CheckCircle2,
   AlertTriangle,
-  XCircle,
-  ExternalLink,
-  ArrowRight,
   ArrowLeft,
+  ArrowRight,
   Calendar,
-  FileText,
-  Globe,
-  Sparkles,
-  HelpCircle,
-  ShieldAlert,
+  CheckCircle2,
   CheckSquare,
-  GitBranch,
-  Download,
   ChevronDown,
   ChevronUp,
+  Download,
+  ExternalLink,
+  FileText,
+  GitBranch,
+  Globe,
   Headphones,
+  HelpCircle,
+  Info,
+  Package,
+  ShieldAlert,
+  Sparkles,
+  XCircle,
 } from 'lucide-react';
 import { useClaim } from '../../context/ClaimContext';
 import { api } from '../../services/api';
@@ -49,9 +51,67 @@ function computeTimelineProgress(warranty) {
   return Math.max(2, Math.min(100, Math.round(((now - start) / (end - start)) * 100)));
 }
 
+function deduplicateSources(sources) {
+  const seen = new Set();
+  const unique = [];
+  for (const src of sources || []) {
+    const key = String(src.url || src.source_id || '').trim().toLowerCase().replace(/\/+$/, '');
+    if (key && seen.has(key)) continue;
+    if (key) seen.add(key);
+    unique.push(src);
+  }
+  return unique;
+}
+
+function AccordionItem({ id, title, icon, count, badgeLabel, badgeClass, isOpen, onToggle, children }) {
+  const panelId = `ev-panel-${id}`;
+  const HeaderIcon = icon;
+  return (
+    <div className={`ev-accordion ${isOpen ? 'open' : ''}`}>
+      <button
+        type="button"
+        className="ev-accordion-trigger"
+        aria-expanded={isOpen}
+        aria-controls={panelId}
+        onClick={onToggle}
+      >
+        <span className="inline-actions" style={{ gap: 10, minWidth: 0 }}>
+          <HeaderIcon size={17} color="var(--text-secondary)" aria-hidden="true" style={{ flexShrink: 0 }} />
+          <span>{title}</span>
+          {typeof count === 'number' && <span className="badge badge-neutral">{count}</span>}
+          {badgeLabel && <span className={`badge ${badgeClass || 'badge-neutral'}`}>{badgeLabel}</span>}
+        </span>
+        <ChevronDown
+          size={17}
+          color="var(--text-muted)"
+          aria-hidden="true"
+          style={{
+            flexShrink: 0,
+            transform: isOpen ? 'rotate(180deg)' : 'rotate(0deg)',
+            transition: 'transform 200ms ease',
+          }}
+        />
+      </button>
+      {isOpen && (
+        <div id={panelId} role="region" className="ev-accordion-body fade-in">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function AssessmentResultsStep() {
   const { assessment, setStep, fetchReport, toggleChecklist, loading } = useClaim();
-  const [showTrace, setShowTrace] = useState(false);
+  const [openAccordions, setOpenAccordions] = useState({});
+  const [expandedSources, setExpandedSources] = useState({});
+  const [showAllFindings, setShowAllFindings] = useState(false);
+  const [showAllSources, setShowAllSources] = useState(false);
+
+  const uniqueSources = useMemo(
+    () => deduplicateSources(assessment?.sources || []),
+    [assessment?.sources]
+  );
 
   if (!assessment) {
     return (
@@ -71,8 +131,7 @@ export function AssessmentResultsStep() {
     invoice,
     warranty,
     eligibility,
-    evidence,
-    sources,
+    evidence = [],
     support_channels = [],
     evidence_checklist = [],
     completeness_completed = 0,
@@ -81,16 +140,258 @@ export function AssessmentResultsStep() {
     adaptive_decisions = [],
     active_scenario,
     extended_warranty_notes = [],
-    coverage_conditions,
-    exclusions,
-    missing_information,
-    warnings,
-    next_steps,
+    coverage_conditions = [],
+    exclusions = [],
+    missing_information = [],
+    warnings = [],
+    next_steps = [],
   } = assessment;
 
   const meta = getStatusMeta(eligibility.status);
   const StatusIcon = meta.icon;
   const progressPct = computeTimelineProgress(warranty);
+
+  // Build concise, factual Key Findings (verified facts first, critical exclusions highlighted)
+  const keyFindings = [
+    {
+      kind: 'verified',
+      icon: Package,
+      label: 'Product Identified',
+      text: [invoice.brand || invoice.manufacturer, invoice.product_name, invoice.model_number].filter(Boolean).join(' · ') || 'Product details not fully confirmed',
+    },
+    {
+      kind: warranty.status === 'Active' ? 'verified' : warranty.status === 'Expired' ? 'exclusion' : 'uncertain',
+      icon: Calendar,
+      label: 'Warranty Period',
+      text: warranty.end_date
+        ? `${warranty.status} (${warranty.start_date || 'Unknown'} to ${warranty.end_date}${warranty.is_provisional ? ' · provisional' : ''})`
+        : 'Cannot calculate definitive end date without verified purchase date and duration.',
+    },
+    {
+      kind: uniqueSources.some((s) => s.is_official && !s.is_demo) ? 'verified' : 'uncertain',
+      icon: Globe,
+      label: 'Policy Evidence',
+      text: uniqueSources.some((s) => s.is_official && !s.is_demo)
+        ? `${uniqueSources.filter((s) => s.is_official && !s.is_demo).length} official manufacturer page(s) retrieved (${uniqueSources.length} total).`
+        : uniqueSources.length > 0
+          ? `${uniqueSources.length} source(s) retrieved — official regional policy unconfirmed.`
+          : 'No usable warranty policy sources were retrieved.',
+    },
+    ...(exclusions.length > 0
+      ? [{
+          kind: 'exclusion',
+          icon: ShieldAlert,
+          label: 'Potential Exclusion',
+          text: exclusions[0].statement,
+        }]
+      : []),
+    ...(coverage_conditions.length > 0
+      ? [{
+          kind: 'info',
+          icon: CheckCircle2,
+          label: 'Coverage Condition',
+          text: coverage_conditions[0].statement,
+        }]
+      : []),
+    ...(invoice.purchase_date
+      ? [{
+          kind: 'verified',
+          icon: FileText,
+          label: 'Invoice Purchase Date',
+          text: `${invoice.purchase_date}${invoice.invoice_number ? ` · Ref ${invoice.invoice_number}` : ''}`,
+        }]
+      : []),
+  ];
+
+  const visibleFindings = showAllFindings ? keyFindings : keyFindings.slice(0, 4);
+  const visibleSources = showAllSources ? uniqueSources : uniqueSources.slice(0, 4);
+
+  const missingGaps = [...(missing_information || []), ...(eligibility.uncertainties || [])];
+  const hasMissingOrActions =
+    evidence_checklist.length > 0 || next_steps.length > 0 || support_channels.length > 0;
+
+  // Build dynamic accordion groups — only include categories with real data
+  const accordionGroups = [
+    (eligibility.invoice_fact_references || []).length > 0 && {
+      id: 'invoice_facts',
+      title: 'Invoice Facts',
+      icon: FileText,
+      count: eligibility.invoice_fact_references.length,
+      badgeLabel: 'Verified from invoice',
+      badgeClass: 'badge-success',
+      body: (
+        <ul className="fact-list mt-2">
+          {eligibility.invoice_fact_references.map((fact, idx) => (
+            <li key={idx}><span aria-hidden="true">•</span><span>{fact}</span></li>
+          ))}
+          <li><span aria-hidden="true">•</span><span><strong>Reported issue:</strong> {assessment.issue.description}</span></li>
+        </ul>
+      ),
+    },
+    (invoice.brand || invoice.product_name || invoice.model_number) && {
+      id: 'product_id',
+      title: 'Product Identification',
+      icon: Package,
+      badgeLabel: invoice.model_number ? 'Model confirmed' : 'Verify model',
+      badgeClass: invoice.model_number ? 'badge-success' : 'badge-warning',
+      body: (
+        <div className="kv-grid mt-2">
+          <div className="kv-item"><strong>Product</strong>{invoice.product_name || 'Not confirmed'}</div>
+          <div className="kv-item"><strong>Brand / Manufacturer</strong>{invoice.manufacturer || invoice.brand || 'Not confirmed'}</div>
+          <div className="kv-item"><strong>Model Number</strong>{invoice.model_number || 'Missing'}</div>
+          <div className="kv-item"><strong>Serial / IMEI</strong>{invoice.serial_number || 'Not provided'}</div>
+          <div className="kv-item"><strong>Category</strong>{invoice.product_category || 'Not specified'}</div>
+          <div className="kv-item"><strong>Component Noted</strong>{assessment.issue.affected_component || 'General'}</div>
+        </div>
+      ),
+    },
+    evidence.length > 0 && {
+      id: 'policy_evidence',
+      title: 'Warranty Policy Evidence',
+      icon: Globe,
+      count: evidence.length,
+      badgeLabel: evidence.some((e) => e.is_official && !e.is_demo) ? 'Official retrieved' : 'Check applicability',
+      badgeClass: evidence.some((e) => e.is_official && !e.is_demo) ? 'badge-info' : 'badge-warning',
+      body: (
+        <ul className="fact-list mt-2">
+          {evidence.map((ev) => (
+            <li key={ev.source_id}>
+              <span className="source-id" style={{ flexShrink: 0 }}>[{ev.citation_index}]</span>
+              <span className="text-sm">
+                <strong>{ev.domain}</strong> ({ev.verification_status}) — {ev.excerpt}
+              </span>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    coverage_conditions.length > 0 && {
+      id: 'coverage',
+      title: 'Coverage Conditions',
+      icon: CheckCircle2,
+      count: coverage_conditions.length,
+      badgeLabel: 'Verified conditions',
+      badgeClass: 'badge-success',
+      body: (
+        <ul className="fact-list mt-2">
+          {coverage_conditions.map((c, idx) => (
+            <li key={idx}>
+              <span aria-hidden="true">•</span>
+              <div>
+                <div>{c.statement}</div>
+                {c.evidence_ids?.length > 0 && (
+                  <div className="inline-actions mt-2">{c.evidence_ids.map((id) => <span key={id} className="source-id">{id}</span>)}</div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    exclusions.length > 0 && {
+      id: 'exclusions',
+      title: 'Potential Exclusions',
+      icon: ShieldAlert,
+      count: exclusions.length,
+      badgeLabel: 'Review carefully',
+      badgeClass: 'badge-error',
+      body: (
+        <ul className="fact-list mt-2">
+          {exclusions.map((x, idx) => (
+            <li key={idx}>
+              <span aria-hidden="true">•</span>
+              <div>
+                <div>{x.statement}</div>
+                {x.evidence_ids?.length > 0 && (
+                  <div className="inline-actions mt-2">{x.evidence_ids.map((id) => <span key={id} className="source-id">{id}</span>)}</div>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      ),
+    },
+    missingGaps.length > 0 && {
+      id: 'missing',
+      title: 'Missing Information & Uncertainties',
+      icon: HelpCircle,
+      count: missingGaps.length,
+      badgeLabel: 'Needs confirmation',
+      badgeClass: 'badge-warning',
+      body: (
+        <ul className="fact-list mt-2">
+          {missingGaps.map((item, idx) => (
+            <li key={idx}><span aria-hidden="true">•</span><span>{item}</span></li>
+          ))}
+        </ul>
+      ),
+    },
+    eligibility.reasoning && {
+      id: 'ai_interpretation',
+      title: 'AI Interpretation',
+      icon: Sparkles,
+      badgeLabel: 'Preliminary reasoning',
+      badgeClass: 'badge-info',
+      body: (
+        <div className="stack-sm mt-2">
+          <p className="text-sm" style={{ lineHeight: 1.62 }}>{eligibility.reasoning}</p>
+          {eligibility.supporting_evidence_ids?.length > 0 && (
+            <div className="inline-actions">
+              <span className="text-muted text-sm">Referenced sources:</span>
+              {eligibility.supporting_evidence_ids.map((id) => (
+                <span key={id} className="source-id">{id}</span>
+              ))}
+            </div>
+          )}
+        </div>
+      ),
+    },
+    (agent_trace.length > 0 || adaptive_decisions.length > 0 || extended_warranty_notes.length > 0 || warnings.length > 0) && {
+      id: 'investigation_details',
+      title: 'Additional Investigation Details',
+      icon: GitBranch,
+      count: agent_trace.length || undefined,
+      body: (
+        <div className="stack-sm mt-2">
+          {active_scenario && (
+            <div className="text-sm"><strong>Agent path:</strong> {active_scenario}</div>
+          )}
+          {adaptive_decisions.length > 0 && (
+            <ul className="text-sm" style={{ paddingLeft: 18 }}>
+              {adaptive_decisions.map((d, i) => <li key={i}>{d}</li>)}
+            </ul>
+          )}
+          {extended_warranty_notes.length > 0 && (
+            <div className="alert alert-info">
+              <Info size={16} className="alert-icon" aria-hidden="true" />
+              <div className="text-sm">{extended_warranty_notes.join(' ')}</div>
+            </div>
+          )}
+          {agent_trace.map((st) => (
+            <div key={st.step_id} className="card-subtle text-sm" style={{ padding: '10px 12px' }}>
+              <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
+                <strong>{st.title} <span className="font-mono text-muted" style={{ fontSize: 11.5 }}>({st.tool_name})</span></strong>
+                <span className="badge badge-neutral">{st.status}</span>
+              </div>
+              <div className="text-muted mt-2">{st.result_summary || st.action_summary}</div>
+            </div>
+          ))}
+        </div>
+      ),
+    },
+  ].filter(Boolean);
+
+  const toggleAccordion = (id) => {
+    setOpenAccordions((prev) => ({ ...prev, [id]: !prev[id] }));
+  };
+
+  const expandAll = () => {
+    const next = {};
+    accordionGroups.forEach((g) => { next[g.id] = true; });
+    setOpenAccordions(next);
+  };
+
+  const collapseAll = () => setOpenAccordions({});
 
   const handlePrepareClaim = async () => {
     setStep(6);
@@ -99,12 +400,12 @@ export function AssessmentResultsStep() {
 
   return (
     <div className="stack-lg">
-      {/* Results Header & Quick Actions */}
-      <div className="card">
-        <div className="results-header">
+      {/* SECTION A — Prominent Single Claim Assessment Summary */}
+      <section className="card stack-md" aria-label="Claim assessment summary">
+        <div className="results-header" style={{ marginBottom: 0 }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <h2 style={{ fontSize: 22, fontWeight: 800, letterSpacing: '-0.02em' }}>
+            <div className="inline-actions">
+              <h2 style={{ fontSize: 'var(--text-h3)', fontWeight: 700, letterSpacing: 'var(--tracking-snug)' }}>
                 {invoice.product_name || 'Product Warranty Assessment'}
               </h2>
               {assessment.is_demo && <span className="badge badge-warning">DEMO FIXTURE</span>}
@@ -113,449 +414,346 @@ export function AssessmentResultsStep() {
               )}
             </div>
             <div className="results-meta">
-              <span><strong>Manufacturer:</strong> {invoice.manufacturer || invoice.brand || 'Not confirmed'}</span>
-              <span><strong>Claim Ref:</strong> <span className="font-mono">{assessment.claim_reference}</span></span>
-              <span><strong>Assessed:</strong> {assessment.assessment_date} ({warranty.timezone})</span>
+              <span><strong>Brand:</strong> {invoice.manufacturer || invoice.brand || 'Not confirmed'}</span>
+              <span><strong>Ref:</strong> <span className="font-mono">{assessment.claim_reference}</span></span>
+              <span><strong>Assessed:</strong> {assessment.assessment_date}</span>
             </div>
           </div>
 
           <div className="inline-actions">
             <a href={api.getReportPdfUrl(claim_id)} className="btn btn-secondary btn-sm" download>
               <Download size={14} aria-hidden="true" />
-              <span>Download PDF</span>
+              <span>Download Report PDF</span>
             </a>
             <button type="button" className="btn btn-primary btn-sm" onClick={handlePrepareClaim}>
-              <span>Prepare Claim Documents</span>
+              <span>Prepare Claim</span>
               <ArrowRight size={15} aria-hidden="true" />
             </button>
           </div>
         </div>
 
-        {/* Distinct Separation: Warranty Window vs Defect Coverage Assessment */}
-        <div className="status-banner" style={{ padding: 0, border: 'none', background: 'transparent', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(290px, 1fr))', gap: 14 }}>
+        <div className="claim-summary-grid">
           <div className={`status-banner ${meta.cls}`} role="status">
             <div className="status-icon-box" aria-hidden="true">
-              <StatusIcon size={24} />
+              <StatusIcon size={22} />
             </div>
-            <div>
-              <div className="status-kicker">Preliminary Defect Coverage</div>
-              <div className="status-headline" style={{ fontSize: 19 }}>{meta.label}</div>
-              <p style={{ fontSize: 14, lineHeight: 1.55 }}>{eligibility.summary}</p>
+            <div className="stack-sm" style={{ gap: 6 }}>
+              <div className="status-kicker">Preliminary Assessment</div>
+              <div className="status-headline" style={{ fontSize: '1.2rem', marginBottom: 0 }}>{meta.label}</div>
+              <p className="text-sm" style={{ lineHeight: 1.55 }}>{eligibility.summary}</p>
+              <div className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+                <strong>Uncertainty:</strong>{' '}
+                {missingGaps.length > 0
+                  ? `${missingGaps.length} detail(s) require confirmation or authorised inspection (no approval percentage claimed).`
+                  : 'Final determination requires manufacturer/authorised service inspection.'}
+              </div>
             </div>
           </div>
 
-          <div
-            className="card-subtle"
-            style={{
-              display: 'flex',
-              flexDirection: 'column',
-              justifyContent: 'center',
-              gap: 6,
-              borderRadius: 20,
-              padding: 22,
-              background: '#FAFBF8',
-            }}
-          >
-            <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: '#73796F' }}>
-              Independent Warranty Window
+          <div className="card-subtle stack-sm" style={{ justifyContent: 'center' }}>
+            <div style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--text-secondary)' }}>
+              Warranty Window
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: 20, fontWeight: 800 }}>
-                {warranty.status}
-              </span>
+            <div className="inline-actions">
+              <strong style={{ fontSize: '1.2rem' }}>{warranty.status}</strong>
               {warranty.is_provisional && <span className="badge badge-warning">Provisional</span>}
             </div>
-            <p className="text-muted text-sm">
-              {warranty.start_date ? `Start: ${warranty.start_date}` : 'Start date unknown'}
-              {' · '}
-              {warranty.end_date ? `End: ${warranty.end_date}` : 'End date unknown'}
-            </p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 4 }}>
+            {progressPct !== null ? (
+              <>
+                <div className="timeline-bar" style={{ margin: '4px 0' }}>
+                  <div className={`timeline-fill ${warranty.status === 'Expired' ? 'expired' : ''}`} style={{ width: `${progressPct}%` }} />
+                </div>
+                <div className="text-sm text-muted" style={{ display: 'flex', justifyContent: 'space-between', fontVariantNumeric: 'tabular-nums' }}>
+                  <span>{warranty.start_date}</span>
+                  <span>{warranty.end_date}</span>
+                </div>
+              </>
+            ) : (
+              <p className="text-sm text-muted">Incomplete dates — cannot compute expiry.</p>
+            )}
+            <div className="inline-actions">
               {warranty.days_remaining != null && (
-                <span className="badge badge-success">{warranty.days_remaining} day(s) remaining</span>
+                <span className="badge badge-success">{warranty.days_remaining} day(s) left</span>
               )}
               {warranty.days_expired != null && (
                 <span className="badge badge-error">Expired {warranty.days_expired} day(s) ago</span>
               )}
               {warranty.end_date && (
-                <a href={api.getWarrantyIcsUrl(claim_id)} className="btn btn-secondary btn-sm" style={{ padding: '3px 9px', fontSize: 11.5 }} download>
+                <a href={api.getWarrantyIcsUrl(claim_id)} className="btn btn-secondary btn-sm" style={{ minHeight: 30, padding: '3px 9px', fontSize: 12 }} download>
                   <Calendar size={12} aria-hidden="true" />
-                  <span>Save .ics reminder</span>
+                  <span>.ics reminder</span>
                 </a>
               )}
             </div>
           </div>
         </div>
 
-        {/* Adaptive Scenario / Branch Note */}
-        {(active_scenario || adaptive_decisions.length > 0) && (
-          <div className="card-subtle mt-3" style={{ background: '#F4FBE4', borderColor: '#C7E092' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 13.5 }}>
-                <GitBranch size={16} color="#16834B" aria-hidden="true" />
-                <strong>Agent Path:</strong> {active_scenario}
-              </div>
-              {agent_trace.length > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  style={{ padding: '4px 10px', fontSize: 12 }}
-                  onClick={() => setShowTrace((v) => !v)}
-                >
-                  {showTrace ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                  <span>{showTrace ? 'Hide tool trace' : `View agent trace (${agent_trace.length} steps)`}</span>
-                </button>
-              )}
-            </div>
-            {adaptive_decisions.length > 0 && (
-              <ul className="text-sm" style={{ paddingLeft: 20, marginTop: 6, color: '#3F4A37' }}>
-                {adaptive_decisions.map((d, i) => <li key={i}>{d}</li>)}
-              </ul>
-            )}
-            {showTrace && agent_trace.length > 0 && (
-              <div className="stack-sm mt-3">
-                {agent_trace.map((st) => (
-                  <div key={st.step_id} className="text-sm" style={{ background: '#FFFFFF', padding: '8px 11px', borderRadius: 10, border: '1px solid #DDE8C8' }}>
-                    <strong>{st.title}</strong>{' '}
-                    <span className="font-mono text-muted" style={{ fontSize: 11.5 }}>({st.tool_name})</span>{' '}
-                    <span className="badge badge-neutral" style={{ marginLeft: 4 }}>{st.status}</span>
-                    <div className="text-muted" style={{ marginTop: 2 }}>{st.result_summary || st.action_summary}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
-
-        <p className="text-muted text-sm mt-3" style={{ lineHeight: 1.5 }}>
-          <strong>Disclaimer:</strong> {eligibility.disclaimer}
-        </p>
-      </div>
-
-      {/* Extended Warranty Notes (when supplied) */}
-      {extended_warranty_notes.length > 0 && (
-        <div className="alert alert-info">
-          <AlertTriangle size={18} className="alert-icon" color="#2563EB" aria-hidden="true" />
-          <div className="alert-content">
-            <div className="alert-title">Extended warranty tracked separately</div>
-            {extended_warranty_notes.map((n, idx) => <div key={idx}>{n}</div>)}
-          </div>
-        </div>
-      )}
-
-      {/* Warranty Timeline */}
-      <section className="card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
-          <Calendar size={18} aria-hidden="true" />
-          <h3 className="card-title">Warranty validity timeline</h3>
-        </div>
-        <p className="card-subtitle">
-          Deterministic Python arithmetic ({warranty.timezone}). {warranty.duration_label ? `Duration used: ${warranty.duration_label}.` : 'Duration not verified.'}
-        </p>
-        {progressPct !== null ? (
-          <>
-            <div className="timeline-bar">
-              <div className={`timeline-fill ${warranty.status === 'Expired' ? 'expired' : ''}`} style={{ width: `${progressPct}%` }} />
-            </div>
-            <div className="timeline-points">
-              <div>
-                <div className="timeline-point-label">Purchase / Start Date</div>
-                <div className="timeline-point-val">{warranty.start_date}</div>
-              </div>
-              <div>
-                <div className="timeline-point-label">Assessment Date (IST)</div>
-                <div className="timeline-point-val">{warranty.reference_date}</div>
-              </div>
-              <div>
-                <div className="timeline-point-label">Calculated Expiry Date</div>
-                <div className="timeline-point-val">{warranty.end_date}</div>
-              </div>
-            </div>
-          </>
-        ) : (
-          <div className="alert alert-warning mt-3">
-            <AlertTriangle size={18} className="alert-icon" aria-hidden="true" />
-            <div className="alert-content">
-              <strong>Incomplete timeline:</strong> Cannot compute definitive expiry date without both a valid purchase date and verified warranty duration.
+        {/* Always-visible critical warnings (never hidden inside collapsed accordions!) */}
+        {warnings.length > 0 && (
+          <div className="alert alert-warning">
+            <AlertTriangle size={17} className="alert-icon" aria-hidden="true" />
+            <div className="alert-content text-sm">
+              <strong>Important notice:</strong> {warnings[0]}
+              {warnings.length > 1 && ` (+${warnings.length - 1} more under Investigation Details.)`}
             </div>
           </div>
         )}
+
+        <p className="text-muted text-sm" style={{ lineHeight: 1.5 }}>
+          {eligibility.disclaimer}
+        </p>
       </section>
 
-      {/* Evidence Completeness Checklist (Interactive!) */}
-      {evidence_checklist.length > 0 && (
-        <section className="card">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
-            <div>
-              <h3 className="card-title">Claim readiness &amp; evidence checklist</h3>
-              <p className="card-subtitle">
-                Transparent checklist count (not an approval probability). User confirmations are labelled separately from verified evidence.
-              </p>
-            </div>
-            <span className="badge badge-dark">
-              {completeness_completed} of {completeness_total} items ready
-            </span>
-          </div>
-          <div className="stack-sm">
-            {evidence_checklist.map((item) => {
-              const isLockedVerified = item.status === 'available' && (item.source_type === 'invoice' || item.source_type === 'research');
-              const isChecked = item.status === 'available' || item.status === 'user_confirmed';
-              return (
-                <div
-                  key={item.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'flex-start',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    padding: '11px 14px',
-                    border: '1px solid #E2E6DE',
-                    borderRadius: 12,
-                    background: isChecked ? '#F7FCF9' : '#FFFFFF',
-                  }}
-                >
-                  <div style={{ display: 'flex', gap: 10, alignItems: 'flex-start' }}>
-                    <input
-                      type="checkbox"
-                      checked={isChecked}
-                      disabled={isLockedVerified || loading.checklist}
-                      onChange={(e) => toggleChecklist(item.id, e.target.checked)}
-                      style={{ marginTop: 4, width: 16, height: 16, cursor: isLockedVerified ? 'default' : 'pointer' }}
-                      aria-label={item.label}
-                    />
-                    <div>
-                      <div style={{ fontWeight: 600, fontSize: 13.5 }}>{item.label}</div>
-                      <div className="text-muted text-sm">{item.why_it_matters}</div>
-                    </div>
-                  </div>
-                  <span className={`badge ${item.status === 'available' ? 'badge-success' : item.status === 'user_confirmed' ? 'badge-dark' : item.status === 'uncertain' ? 'badge-warning' : 'badge-neutral'}`}>
-                    {item.status === 'available' ? `Verified (${item.source_type})` : item.status === 'user_confirmed' ? 'User confirmed' : item.status}
-                  </span>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-      )}
-
-      {/* 4-Lane Evidence Workspace */}
-      <section>
-        <h3 className="section-heading">Evidence workspace</h3>
-        <p className="section-sub">Facts, retrieved policy snippets, AI interpretation, and missing gaps remain visibly separated.</p>
-        <div className="workspace-grid">
-          <div className="evidence-lane facts">
-            <span className="lane-tag">Verified Invoice Facts</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <FileText size={16} aria-hidden="true" />
-              <strong style={{ fontSize: 15 }}>User-confirmed record</strong>
-            </div>
-            <ul className="fact-list">
-              {(eligibility.invoice_fact_references || []).map((fact, idx) => (
-                <li key={idx}><span aria-hidden="true">•</span><span>{fact}</span></li>
-              ))}
-              <li><span aria-hidden="true">•</span><span><strong>Reported issue:</strong> {assessment.issue.description}</span></li>
-              {assessment.issue.affected_component && (
-                <li><span aria-hidden="true">•</span><span><strong>Component noted:</strong> {assessment.issue.affected_component}</span></li>
-              )}
-            </ul>
-          </div>
-
-          <div className="evidence-lane policy">
-            <span className="lane-tag">Manufacturer Policy Evidence</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Globe size={16} color="#2563EB" aria-hidden="true" />
-              <strong style={{ fontSize: 15 }}>Retrieved snippets ({evidence.length})</strong>
-            </div>
-            {evidence.length > 0 ? (
-              <ul className="fact-list">
-                {evidence.slice(0, 4).map((ev) => (
-                  <li key={ev.source_id}>
-                    <span className="source-id" style={{ flexShrink: 0 }}>[{ev.citation_index}]</span>
-                    <span style={{ fontSize: 13 }}>
-                      <strong>{ev.domain}</strong> — {ev.excerpt.slice(0, 165)}{ev.excerpt.length > 165 ? '…' : ''}
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-muted text-sm">No policy evidence snippets were returned.</p>
-            )}
-          </div>
-
-          <div className="evidence-lane ai">
-            <span className="lane-tag">Preliminary AI Interpretation</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <Sparkles size={16} color="#16834B" aria-hidden="true" />
-              <strong style={{ fontSize: 15 }}>Reasoning tied to citations</strong>
-            </div>
-            <p className="text-sm" style={{ lineHeight: 1.6, marginBottom: 10 }}>{eligibility.reasoning}</p>
-            {eligibility.supporting_evidence_ids?.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-                <span className="text-muted text-sm">Citations:</span>
-                {eligibility.supporting_evidence_ids.map((id) => (
-                  <span key={id} className="source-id">{id}</span>
-                ))}
-              </div>
-            )}
-          </div>
-
-          <div className="evidence-lane missing">
-            <span className="lane-tag">Missing Information &amp; Uncertainties</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
-              <HelpCircle size={16} color="#B45309" aria-hidden="true" />
-              <strong style={{ fontSize: 15 }}>Gaps requiring verification</strong>
-            </div>
-            <ul className="fact-list">
-              {[...(missing_information || []), ...(eligibility.uncertainties || [])].length > 0 ? (
-                [...(missing_information || []), ...(eligibility.uncertainties || [])].map((item, idx) => (
-                  <li key={idx}><span aria-hidden="true">•</span><span>{item}</span></li>
-                ))
-              ) : (
-                <li>No major gaps flagged beyond standard authorised inspection.</li>
-              )}
-            </ul>
-          </div>
-        </div>
-      </section>
-
-      {/* Coverage & Exclusions */}
-      <div className="workspace-grid">
-        <div className="card stack-sm">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <CheckCircle2 size={18} color="#16834B" aria-hidden="true" />
-            <h3 className="card-title">Potentially covered conditions</h3>
-          </div>
-          {coverage_conditions?.length > 0 ? (
-            <ul className="fact-list">
-              {coverage_conditions.map((c, idx) => (
-                <li key={idx}>
-                  <span aria-hidden="true">•</span>
-                  <div>
-                    <div>{c.statement}</div>
-                    {c.evidence_ids?.length > 0 && (
-                      <div className="inline-actions mt-2">{c.evidence_ids.map((id) => <span key={id} className="source-id">{id}</span>)}</div>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted text-sm">No verified coverage conditions extracted.</p>
+      {/* SECTION B — Concise Key Findings */}
+      <section className="card stack-sm" aria-label="Key findings">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
+          <h3 className="card-title">Key Findings</h3>
+          {keyFindings.length > 4 && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAllFindings((v) => !v)}>
+              {showAllFindings ? 'Show fewer' : `Show all (${keyFindings.length})`}
+            </button>
           )}
         </div>
-
-        <div className="card stack-sm">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <ShieldAlert size={18} color="#DC2626" aria-hidden="true" />
-            <h3 className="card-title">Potential exclusions</h3>
-          </div>
-          {exclusions?.length > 0 ? (
-            <ul className="fact-list">
-              {exclusions.map((x, idx) => (
-                <li key={idx}>
-                  <span aria-hidden="true">•</span>
-                  <div>
-                    <div>{x.statement}</div>
-                    {x.evidence_ids?.length > 0 && (
-                      <div className="inline-actions mt-2">{x.evidence_ids.map((id) => <span key={id} className="source-id">{id}</span>)}</div>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="text-muted text-sm">No specific exclusion clauses extracted.</p>
-          )}
-        </div>
-      </div>
-
-      {/* Verified Official Support Channels */}
-      {support_channels.length > 0 && (
-        <section className="card stack-sm">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Headphones size={18} color="#16834B" aria-hidden="true" />
-            <h3 className="card-title">Verified support &amp; warranty channels</h3>
-          </div>
-          <div className="sources-grid">
-            {support_channels.map((ch) => (
-              <div key={ch.url} className="card-subtle" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 13.5 }}>{ch.label}</div>
-                  <div className="text-muted text-sm">{ch.domain} · {ch.note}</div>
-                </div>
-                {isSafeExternalUrl(ch.url) && (
-                  <a href={ch.url} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
-                    <span>Open</span>
-                    <ExternalLink size={13} aria-hidden="true" />
-                  </a>
-                )}
-              </div>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {/* Retrieved Sources */}
-      <section>
-        <h3 className="section-heading">Retrieved sources ({sources.length})</h3>
-        <p className="section-sub">Numbered citations match actual pages returned by Tavily. Limitations are disclosed honestly.</p>
-        <div className="sources-grid">
-          {sources.map((src) => {
-            const safeHref = isSafeExternalUrl(src.url) ? src.url : null;
-            const badgeCls = src.is_demo ? 'badge-warning' : src.is_official && src.verification_status.includes('relevant evidence') ? 'badge-success' : 'badge-warning';
+        <div className="stack-sm">
+          {visibleFindings.map((f, idx) => {
+            const Icon = f.icon;
+            const badgeCls =
+              f.kind === 'verified' ? 'badge-success' :
+              f.kind === 'exclusion' ? 'badge-error' :
+              f.kind === 'uncertain' ? 'badge-warning' : 'badge-info';
+            const badgeText =
+              f.kind === 'verified' ? 'Verified' :
+              f.kind === 'exclusion' ? 'Exclusion' :
+              f.kind === 'uncertain' ? 'Uncertain' : 'Policy';
             return (
-              <article key={src.source_id} className="source-card">
-                <div className="source-card-top">
-                  <span className="source-id">[{src.citation_index}] {src.source_id}</span>
-                  <span className={`badge ${badgeCls}`}>{src.domain}</span>
+              <div key={idx} className="finding-row">
+                <Icon size={16} color="var(--text-secondary)" style={{ marginTop: 3, flexShrink: 0 }} aria-hidden="true" />
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="inline-actions" style={{ gap: 8, marginBottom: 2 }}>
+                    <strong className="text-sm">{f.label}</strong>
+                    <span className={`badge ${badgeCls}`}>{badgeText}</span>
+                  </div>
+                  <div className="text-muted text-sm">{f.text}</div>
                 </div>
-                <div className="source-title">{src.title}</div>
-                <div className="text-sm" style={{ fontWeight: 600, color: src.is_demo ? '#B45309' : src.is_official ? '#16834B' : '#B45309' }}>
-                  {src.verification_status}
-                </div>
-                <p className="source-excerpt">{src.summary}</p>
-                {src.source_limitation && (
-                  <p className="text-sm" style={{ color: '#73796F', fontStyle: 'italic' }}>{src.source_limitation}</p>
-                )}
-                <div className="source-footer">
-                  <span>{src.region} · Retrieved {src.retrieval_date}</span>
-                  {safeHref && (
-                    <a href={safeHref} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
-                      <span>Open Source</span>
-                      <ExternalLink size={13} aria-hidden="true" />
-                    </a>
-                  )}
-                </div>
-              </article>
+              </div>
             );
           })}
         </div>
       </section>
 
-      {warnings?.length > 0 && (
-        <div className="alert alert-warning">
-          <AlertTriangle size={18} className="alert-icon" aria-hidden="true" />
-          <div className="alert-content">
-            <div className="alert-title">Research &amp; policy notes</div>
-            <ul style={{ paddingLeft: 18, marginTop: 4 }}>{warnings.map((w, i) => <li key={i}>{w}</li>)}</ul>
+      {/* SECTION C — Missing Documents & Recommended Actions */}
+      {hasMissingOrActions && (
+        <section className="card stack-md" aria-label="Missing documents and recommended actions">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h3 className="card-title">Missing Documents &amp; Recommended Actions</h3>
+              <p className="card-subtitle">Prepare these items before contacting the manufacturer or service centre.</p>
+            </div>
+            {completeness_total > 0 && (
+              <span className="badge badge-dark">{completeness_completed}/{completeness_total} ready</span>
+            )}
           </div>
-        </div>
+
+          {evidence_checklist.length > 0 && (
+            <div className="stack-sm">
+              {evidence_checklist.map((item) => {
+                const isLockedVerified = item.status === 'available' && (item.source_type === 'invoice' || item.source_type === 'research');
+                const isChecked = item.status === 'available' || item.status === 'user_confirmed';
+                return (
+                  <div
+                    key={item.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'flex-start',
+                      justifyContent: 'space-between',
+                      gap: 12,
+                      padding: '11px 14px',
+                      border: '1px solid var(--border)',
+                      borderRadius: 'var(--radius-md)',
+                      background: isChecked ? 'var(--success-bg)' : 'var(--surface-subtle)',
+                    }}
+                  >
+                    <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', cursor: isLockedVerified ? 'default' : 'pointer', flex: 1 }}>
+                      <input
+                        type="checkbox"
+                        checked={isChecked}
+                        disabled={isLockedVerified || loading.checklist}
+                        onChange={(e) => toggleChecklist(item.id, e.target.checked)}
+                        style={{ marginTop: 4, width: 16, height: 16 }}
+                      />
+                      <div>
+                        <div style={{ fontWeight: 600, fontSize: 13.5 }}>{item.label}</div>
+                        <div className="text-muted text-sm">{item.why_it_matters}</div>
+                      </div>
+                    </label>
+                    <span className={`badge ${item.status === 'available' ? 'badge-success' : item.status === 'user_confirmed' ? 'badge-dark' : item.status === 'uncertain' ? 'badge-warning' : 'badge-neutral'}`}>
+                      {item.status === 'available' ? `Verified` : item.status === 'user_confirmed' ? 'Confirmed' : item.status}
+                    </span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+
+          {next_steps.length > 0 && (
+            <div>
+              <div className="inline-actions" style={{ marginBottom: 8 }}>
+                <CheckSquare size={16} color="var(--success)" aria-hidden="true" />
+                <strong className="text-sm">Recommended Next Steps</strong>
+              </div>
+              <ol style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 6, fontSize: '0.9rem' }}>
+                {next_steps.map((stepText, idx) => <li key={idx}>{stepText}</li>)}
+              </ol>
+            </div>
+          )}
+
+          {support_channels.length > 0 && (
+            <div className="stack-sm">
+              <div className="inline-actions">
+                <Headphones size={16} color="var(--text-secondary)" aria-hidden="true" />
+                <strong className="text-sm">Support Channels Found</strong>
+              </div>
+              <div className="sources-grid">
+                {support_channels.map((ch) => (
+                  <div key={ch.url} className="card-subtle" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontWeight: 600, fontSize: 13.5 }}>{ch.label}</div>
+                      <div className="text-muted text-sm">{ch.domain}</div>
+                    </div>
+                    {isSafeExternalUrl(ch.url) && (
+                      <a href={ch.url} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                        Open <ExternalLink size={13} aria-hidden="true" />
+                      </a>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </section>
       )}
 
-      {/* Next Steps */}
-      <section className="card">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 12 }}>
-          <CheckSquare size={18} color="#16834B" aria-hidden="true" />
-          <h3 className="card-title">Recommended next steps</h3>
+      {/* SECTION D — Evidence Workspace (Accordions collapsed by default) */}
+      {accordionGroups.length > 0 && (
+        <section className="stack-sm" aria-label="Evidence workspace">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+            <div>
+              <h3 className="section-heading" style={{ marginBottom: 2 }}>Evidence Workspace</h3>
+              <p className="text-muted text-sm">Verified facts, AI interpretation, and investigation details — expand only what you need.</p>
+            </div>
+            <div className="inline-actions">
+              <button type="button" className="btn btn-secondary btn-sm" onClick={expandAll}>Expand All</button>
+              <button type="button" className="btn btn-secondary btn-sm" onClick={collapseAll}>Collapse All</button>
+            </div>
+          </div>
+          <div className="ev-accordion-list">
+            {accordionGroups.map((g) => (
+              <AccordionItem
+                key={g.id}
+                id={g.id}
+                title={g.title}
+                icon={g.icon}
+                count={g.count}
+                badgeLabel={g.badgeLabel}
+                badgeClass={g.badgeClass}
+                isOpen={Boolean(openAccordions[g.id])}
+                onToggle={() => toggleAccordion(g.id)}
+              >
+                {g.body}
+              </AccordionItem>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {/* SECTION E — Retrieved Sources (Compact expandable rows) */}
+      <section className="stack-sm" aria-label="Retrieved sources">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <div>
+            <h3 className="section-heading" style={{ marginBottom: 2 }}>Retrieved Sources ({uniqueSources.length})</h3>
+            <p className="text-muted text-sm">Citations match pages returned by search. Official status is distinguished from unverified secondary sources.</p>
+          </div>
+          {uniqueSources.length > 4 && (
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAllSources((v) => !v)}>
+              {showAllSources ? 'Show fewer sources' : `View All Sources (${uniqueSources.length})`}
+            </button>
+          )}
         </div>
-        <ol style={{ paddingLeft: 20, display: 'flex', flexDirection: 'column', gap: 8, fontSize: 14 }}>
-          {(next_steps || []).map((stepText, idx) => <li key={idx}>{stepText}</li>)}
-        </ol>
-        <div className="actions-bar">
-          <button type="button" className="btn btn-secondary" onClick={() => setStep(3)}>
-            <ArrowLeft size={16} aria-hidden="true" />
-            <span>Edit Issue Details</span>
-          </button>
+
+        {uniqueSources.length > 0 ? (
+          <div className="stack-sm">
+            {visibleSources.map((src) => {
+              const safeHref = isSafeExternalUrl(src.url) ? src.url : null;
+              const isExpanded = Boolean(expandedSources[src.source_id]);
+              const badgeCls = src.is_demo
+                ? 'badge-warning'
+                : src.is_official && src.verification_status.includes('relevant evidence')
+                  ? 'badge-success'
+                  : 'badge-warning';
+              return (
+                <article key={src.source_id} className="src-row">
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
+                    <div style={{ flex: 1, minWidth: 200 }}>
+                      <div className="inline-actions" style={{ gap: 8, marginBottom: 4 }}>
+                        <span className="source-id">[{src.citation_index}] {src.source_id}</span>
+                        <span className={`badge ${badgeCls}`}>{src.domain}</span>
+                        <span className="text-muted text-sm" style={{ fontWeight: 500 }}>{src.verification_status}</span>
+                      </div>
+                      <h4 style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text)' }}>{src.title}</h4>
+                    </div>
+
+                    <div className="inline-actions">
+                      <button
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        aria-expanded={isExpanded}
+                        onClick={() => setExpandedSources((prev) => ({ ...prev, [src.source_id]: !prev[src.source_id] }))}
+                      >
+                        {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                        <span>{isExpanded ? 'Hide Details' : 'View Details'}</span>
+                      </button>
+                      {safeHref && (
+                        <a href={safeHref} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                          <span>Open Source</span>
+                          <ExternalLink size={13} aria-hidden="true" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+
+                  {!isExpanded && <p className="src-row-preview">{src.summary}</p>}
+
+                  {isExpanded && (
+                    <div className="src-row-details fade-in">
+                      <p className="text-sm" style={{ lineHeight: 1.6, color: 'var(--text)' }}>{src.summary}</p>
+                      {src.source_limitation && (
+                        <p className="text-sm text-muted" style={{ fontStyle: 'italic' }}>{src.source_limitation}</p>
+                      )}
+                      <div className="text-sm text-muted" style={{ wordBreak: 'break-all' }}>
+                        <strong>Source:</strong> {src.domain} · {src.region} · Retrieved {src.retrieval_date}
+                      </div>
+                    </div>
+                  )}
+                </article>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="card-subtle text-muted text-sm">No external policy sources were retrieved for this claim.</div>
+        )}
+      </section>
+
+      {/* SECTION F — Existing Report & Claim Actions */}
+      <section className="card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <button type="button" className="btn btn-secondary" onClick={() => setStep(3)}>
+          <ArrowLeft size={16} aria-hidden="true" />
+          <span>Edit Issue Details</span>
+        </button>
+        <div className="inline-actions">
+          <a href={api.getReportPdfUrl(claim_id)} className="btn btn-secondary" download>
+            <Download size={16} aria-hidden="true" />
+            <span>Download Warranty Claim Report PDF</span>
+          </a>
           <button type="button" className="btn btn-primary btn-lg" onClick={handlePrepareClaim}>
             <span>Prepare Claim Documents</span>
             <ArrowRight size={17} aria-hidden="true" />

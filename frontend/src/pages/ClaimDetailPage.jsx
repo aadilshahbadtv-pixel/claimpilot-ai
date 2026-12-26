@@ -316,7 +316,7 @@ export function ClaimDetailPage() {
             <h3 className="card-title">Claim PDF &amp; Email Draft</h3>
             {assess && (
               <a href={api.getPersistentClaimPdfUrl(claimId)} className="btn btn-primary btn-sm" download>
-                <Download size={14} /> Download 11-Section A4 PDF
+                <Download size={14} /> Download Warranty Claim Report PDF
               </a>
             )}
           </div>

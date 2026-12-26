@@ -608,7 +608,7 @@ def download_persistent_claim_pdf(
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="ClaimPilot_Report_{report.claim_reference}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="Warranty_Claim_Report_{report.claim_reference}.pdf"'},
     )
 
 

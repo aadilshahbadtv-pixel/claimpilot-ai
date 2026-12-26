@@ -18,17 +18,26 @@
   justify-content: space-between;
   gap: var(--space-3);
   background: var(--header-bg);
-  border-bottom: 1px solid transparent;
+  backdrop-filter: var(--header-blur);
+  -webkit-backdrop-filter: var(--header-blur);
+  border-bottom: 1px solid rgba(20, 33, 61, 0.08);
   transition: background-color var(--dur-norm) var(--ease-std),
     border-color var(--dur-norm) var(--ease-std),
     box-shadow var(--dur-norm) var(--ease-std);
 }
 
+@supports not (backdrop-filter: blur(1px)) {
+  .public-nav {
+    background: var(--bg);
+  }
+}
+
 .public-nav.scrolled {
   background: var(--header-bg-solid);
-  backdrop-filter: blur(12px);
+  backdrop-filter: var(--header-blur);
+  -webkit-backdrop-filter: var(--header-blur);
   border-bottom-color: var(--border);
-  box-shadow: var(--shadow-xs);
+  box-shadow: var(--shadow-sm);
 }
 
 .public-nav-center {
@@ -54,7 +63,7 @@
 }
 
 .pub-nav-link.active {
-  color: var(--accent-secondary);
+  color: var(--accent-secondary-text);
   font-weight: 600;
 }
 
@@ -126,7 +135,7 @@
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--accent-secondary);
+  color: var(--accent-secondary-text);
   margin-bottom: var(--space-1);
 }
 
@@ -513,16 +522,16 @@
   color: var(--text-secondary);
   cursor: pointer;
   transform-origin: left center;
-  transition: transform 280ms var(--ease-std),
-    opacity 280ms var(--ease-std),
-    border-color 240ms var(--ease-std),
-    box-shadow 240ms var(--ease-std),
-    background-color 240ms var(--ease-std);
+  transition: transform 880ms var(--ease-std),
+    opacity 880ms var(--ease-std),
+    border-color 620ms var(--ease-std),
+    box-shadow 680ms var(--ease-std),
+    background-color 620ms var(--ease-std);
 }
 
 .feat-stack-card.active {
   opacity: 1;
-  transform: scale(1) translateX(4px);
+  transform: scale(1) translateX(6px);
   border-color: var(--accent-secondary);
   background: var(--surface-elevated);
   color: var(--text);
@@ -530,17 +539,17 @@
 }
 
 .feat-stack-card.neighbor {
-  opacity: 0.72;
-  transform: scale(0.985);
+  opacity: 0.76;
+  transform: scale(0.985) translateY(0);
 }
 
 .feat-stack-card.distant {
-  opacity: 0.48;
+  opacity: 0.5;
   transform: scale(0.97);
 }
 
 .feat-stack-card:hover {
-  opacity: 0.96;
+  opacity: 0.98;
   border-color: var(--border-strong);
 }
 
@@ -549,6 +558,12 @@
   font-size: 0.88rem;
   line-height: 1.5;
   color: var(--text-secondary);
+  animation: featDescReveal 860ms var(--ease-std) both;
+}
+
+@keyframes featDescReveal {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
 }
 
 .feat-preview-stage {
@@ -562,7 +577,27 @@
   justify-content: space-between;
   gap: var(--space-3);
   box-shadow: var(--shadow-md);
-  transition: border-color 300ms var(--ease-std), background 300ms var(--ease-std);
+  transition: border-color 720ms var(--ease-std), background 720ms var(--ease-std);
+}
+
+.feat-preview-enter {
+  animation: featPreviewEnter 950ms var(--ease-std) both;
+}
+
+@keyframes featPreviewEnter {
+  from { opacity: 0; transform: translateY(20px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.feat-stagger-row {
+  animation: featPreviewEnter 900ms var(--ease-std) both;
+}
+
+.feat-progress-fill {
+  height: 100%;
+  background: var(--accent-secondary);
+  border-radius: 999px;
+  transition: width 460ms var(--ease-std);
 }
 
 .feat-preview-mock {

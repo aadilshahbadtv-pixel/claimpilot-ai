@@ -31,7 +31,7 @@ const CLAIMPILOT_STEPS = [
   'Upload invoice once (or reuse from Product Passport)',
   'Autonomous agent investigates official policies',
   'Review separated Warranty Window vs. Coverage',
-  'Download 11-section A4 PDF & editable email draft',
+  'Download Warranty Claim Report PDF & editable email draft',
 ];
 
 const PRIVACY_TOPICS = [
@@ -63,7 +63,7 @@ const PRIVACY_TOPICS = [
     id: 'retention',
     icon: Trash2,
     title: 'Data retention & deletion',
-    desc: 'Registered accounts persist in local SQLite until you export or delete your account. Guest sessions stay temporary.',
+    desc: 'Registered accounts persist in the database until you export or delete your account. Guest sessions stay temporary.',
   },
   {
     id: 'comms',

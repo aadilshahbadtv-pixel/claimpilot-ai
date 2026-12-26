@@ -190,7 +190,6 @@ export function PublicLayout({ children }) {
             <nav className="footer-links" aria-label="Footer navigation">
               <a href="/#problem" onClick={(e) => handleSectionClick(e, 'problem')}>About</a>
               <a href="/#features" onClick={(e) => handleSectionClick(e, 'features')}>Features</a>
-              <Link to="/privacy#contact">Contact</Link>
               <Link to="/privacy">Privacy Policy</Link>
               <Link to="/privacy#terms">Terms &amp; Conditions</Link>
             </nav>

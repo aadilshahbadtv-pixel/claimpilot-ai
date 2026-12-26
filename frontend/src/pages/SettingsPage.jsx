@@ -96,7 +96,7 @@ export function SettingsPage() {
       <ConfirmModal
         open={showDelete}
         title="Permanently delete your account?"
-        message="This permanently removes your profile, products, uploaded Vault documents, claims, and reminders from the local SQLite database."
+        message="This permanently removes your profile, products, uploaded Vault documents, claims, and reminders from the database."
         confirmLabel="Delete Permanently"
         onConfirm={handleDeleteAccount}
         onCancel={() => setShowDelete(false)}

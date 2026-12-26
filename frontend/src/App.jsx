@@ -10,6 +10,7 @@ import { LandingPage } from './pages/LandingPage';
 import { LoginPage } from './pages/LoginPage';
 import { RegisterPage } from './pages/RegisterPage';
 import { NotFoundPage } from './pages/NotFoundPage';
+import { AuthErrorBoundary } from './components/common/AuthErrorBoundary';
 
 // Route-level code splitting for secondary and authenticated routes
 const HowItWorksPage = lazy(() => import('./pages/HowItWorksPage').then((m) => ({ default: m.HowItWorksPage })));
@@ -57,8 +58,8 @@ function AppRoutes() {
         <Route path="/" element={<PublicLayout><LandingPage /></PublicLayout>} />
         <Route path="/how-it-works" element={<PublicLayout><HowItWorksPage /></PublicLayout>} />
         <Route path="/privacy" element={<PublicLayout><PrivacyPage /></PublicLayout>} />
-        <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
+        <Route path="/login" element={<AuthErrorBoundary><LoginPage /></AuthErrorBoundary>} />
+        <Route path="/register" element={<AuthErrorBoundary><RegisterPage /></AuthErrorBoundary>} />
         <Route path="/guest" element={<GuestPage />} />
 
         {/* Authenticated pages */}

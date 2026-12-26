@@ -51,10 +51,10 @@ const FEATURES = [
     icon: Package,
     kicker: '03 · Product Passport',
     title: 'Digital Product Passport',
-    summary: 'Store products once in SQLite with masked serials, Vault documents, service history, and dynamic expiry tracking.',
+    summary: 'Store products once in the database with masked serials, Vault documents, service history, and dynamic expiry tracking.',
     preview: {
       heading: 'Product Passport Record',
-      badge: 'Persistent SQLite',
+      badge: 'Persistent Database',
       rows: [
         { k: 'Serial Number', v: '****7821 (masked)' },
         { k: 'Warranty Status', v: 'Active · computed dynamically' },
@@ -84,13 +84,13 @@ const FEATURES = [
     id: 'documents',
     icon: FileCheck2,
     kicker: '05 · Claim Package',
-    title: 'Claim Report and Email Generation',
-    summary: 'Produces a print-ready 11-section A4 PDF report with clickable links alongside an editable, factual support email draft.',
+    title: 'Warranty Claim Report PDF and Email',
+    summary: 'Produces a print-ready Warranty Claim Report PDF with clickable citations alongside an editable, factual support email draft.',
     preview: {
       heading: 'Claim Package Output',
       badge: 'PDF + Email Draft',
       rows: [
-        { k: 'PDF Report', v: '11-section A4 ReportLab export' },
+        { k: 'PDF Report', v: 'Warranty Claim Report PDF' },
         { k: 'Email Draft', v: 'Editable subject & body' },
         { k: 'Citations', v: 'Clickable retrieved source URLs' },
         { k: 'Control', v: 'You review before sending' },
@@ -209,7 +209,7 @@ export function CapabilitiesExplorer() {
               })}
             </div>
 
-            <div key={current.id} className="feat-preview-stage fade-in" role="tabpanel">
+            <div key={current.id} className="feat-preview-stage feat-preview-enter" role="tabpanel">
               <div className="stack-sm">
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   <span className="lp-eyebrow" style={{ marginBottom: 0 }}>{current.kicker}</span>
@@ -247,9 +247,10 @@ export function CapabilitiesExplorer() {
               </div>
 
               <div className="feat-preview-mock stack-sm">
-                {current.preview.rows.map((row) => (
+                {current.preview.rows.map((row, rowIdx) => (
                   <div
                     key={row.k}
+                    className="feat-stagger-row"
                     style={{
                       display: 'flex',
                       justifyContent: 'space-between',
@@ -260,6 +261,7 @@ export function CapabilitiesExplorer() {
                       background: 'var(--surface-subtle)',
                       border: '1px solid var(--border-subtle)',
                       fontSize: '0.88rem',
+                      animationDelay: `${120 + rowIdx * 120}ms`,
                     }}
                   >
                     <span className="text-muted" style={{ fontWeight: 500 }}>{row.k}</span>

@@ -159,7 +159,7 @@ export function PrepareClaimStep() {
                   className="btn btn-secondary btn-sm"
                   onClick={() => handleCopy('report', formatReportAsText(report))}
                 >
-                  {copiedKey === 'report' ? <Check size={15} color="#16834B" /> : <Copy size={15} />}
+                  {copiedKey === 'report' ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
                   <span>{copiedKey === 'report' ? 'Report Copied' : 'Copy Text'}</span>
                 </button>
                 <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
@@ -168,14 +168,14 @@ export function PrepareClaimStep() {
                 </button>
                 <a href={api.getReportPdfUrl(assessment.claim_id)} className="btn btn-primary btn-sm" download>
                   <Download size={15} aria-hidden="true" />
-                  <span>Download PDF Report</span>
+                  <span>Download Warranty Claim Report PDF</span>
                 </a>
               </div>
 
               <article className="report-doc" aria-label="Structured warranty claim report">
                 <div className="report-header">
                   <div>
-                    <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#73796F' }}>
+                    <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--report-muted)' }}>
                       ClaimPilot AI · Warranty Claim Assessment Report
                     </div>
                     <h2 style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>
@@ -318,7 +318,7 @@ export function PrepareClaimStep() {
                 className="btn btn-secondary"
                 onClick={() => handleCopy('full-email', `Subject: ${emailDraft.subject}\n\n${emailDraft.body}`)}
               >
-                {copiedKey === 'full-email' ? <Check size={15} color="#16834B" /> : <Copy size={15} />}
+                {copiedKey === 'full-email' ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
                 <span>{copiedKey === 'full-email' ? 'Copied Full Email' : 'Copy Complete Email'}</span>
               </button>
             )}
@@ -330,7 +330,7 @@ export function PrepareClaimStep() {
                 <span className="field-label">
                   <span>Subject</span>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('subject', emailDraft.subject)}>
-                    {copiedKey === 'subject' ? <Check size={14} color="#16834B" /> : <Copy size={14} />}
+                    {copiedKey === 'subject' ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
                     <span>{copiedKey === 'subject' ? 'Copied' : 'Copy Subject'}</span>
                   </button>
                 </span>
@@ -346,7 +346,7 @@ export function PrepareClaimStep() {
                 <span className="field-label">
                   <span>Email body</span>
                   <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('body', emailDraft.body)}>
-                    {copiedKey === 'body' ? <Check size={14} color="#16834B" /> : <Copy size={14} />}
+                    {copiedKey === 'body' ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
                     <span>{copiedKey === 'body' ? 'Email Copied' : 'Copy Body'}</span>
                   </button>
                 </span>
@@ -361,7 +361,7 @@ export function PrepareClaimStep() {
               {emailDraft.warnings?.length > 0 && (
                 <div className="card-subtle">
                   <strong className="text-sm">Before sending:</strong>
-                  <ul style={{ paddingLeft: 18, marginTop: 6, fontSize: 13, color: '#73796F' }}>
+                  <ul style={{ paddingLeft: 18, marginTop: 6, fontSize: 13, color: 'var(--text-secondary)' }}>
                     {emailDraft.warnings.map((w, idx) => <li key={idx}>{w}</li>)}
                   </ul>
                 </div>
@@ -448,12 +448,12 @@ export function PrepareClaimStep() {
                     className="btn btn-secondary btn-sm"
                     onClick={() => handleCopy('rej-email', `Subject: ${rejectionResult.followup_email_subject}\n\n${rejectionResult.followup_email_body}`)}
                   >
-                    {copiedKey === 'rej-email' ? <Check size={14} color="#16834B" /> : <Copy size={14} />}
+                    {copiedKey === 'rej-email' ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
                     <span>{copiedKey === 'rej-email' ? 'Copied' : 'Copy Follow-Up Email'}</span>
                   </button>
                 </div>
                 <div className="text-sm"><strong>Subject:</strong> {rejectionResult.followup_email_subject}</div>
-                <pre className="font-mono text-sm" style={{ whiteSpace: 'pre-wrap', background: '#FFFFFF', padding: 12, borderRadius: 10, border: '1px solid #E2E6DE', margin: 0 }}>
+                <pre className="font-mono text-sm" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface)', padding: 12, borderRadius: 10, border: '1px solid var(--border)', margin: 0 }}>
                   {rejectionResult.followup_email_body}
                 </pre>
               </div>

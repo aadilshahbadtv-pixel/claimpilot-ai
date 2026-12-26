@@ -90,7 +90,7 @@ export function InvoiceUploadStep() {
       </div>
 
       <div className="alert alert-info">
-        <ShieldCheck size={18} className="alert-icon" color="#16834B" aria-hidden="true" />
+        <ShieldCheck size={18} className="alert-icon" aria-hidden="true" />
         <div className="alert-content">
           <div className="alert-title">Privacy &amp; AI processing notice</div>
           <div>
@@ -164,7 +164,7 @@ export function InvoiceUploadStep() {
               {isImage && previewUrl ? (
                 <img src={previewUrl} alt="Selected invoice preview" />
               ) : (
-                <FileText size={32} color="#161815" aria-hidden="true" />
+                <FileText size={32} color="var(--text)" aria-hidden="true" />
               )}
             </div>
             <div style={{ flex: 1, minWidth: 0 }}>
@@ -205,20 +205,18 @@ export function InvoiceUploadStep() {
       {/* Synthetic sample invoice for LIVE AI testing */}
       {liveReady && (
         <div
-          className="card-subtle"
+          className="agent-branch-note"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: 14,
             flexWrap: 'wrap',
-            background: '#F4FBE4',
-            borderColor: '#C7E092',
           }}
         >
           <div style={{ display: 'flex', gap: 10, alignItems: 'center', minWidth: 0, flex: 1 }}>
-            <Sparkles size={18} color="#16834B" aria-hidden="true" style={{ flexShrink: 0 }} />
-            <div className="text-sm" style={{ color: '#161815' }}>
+            <Sparkles size={18} color="var(--accent-secondary)" aria-hidden="true" style={{ flexShrink: 0 }} />
+            <div className="text-sm">
               <strong>Live AI sample claim:</strong> Test real Gemini extraction and live Tavily research using a visibly labelled <em>synthetic</em> Samsung Galaxy S24 invoice PDF.
             </div>
           </div>
@@ -246,20 +244,18 @@ export function InvoiceUploadStep() {
       {/* Offline Demo Mode button strictly when backend explicitly enables DEMO_MODE */}
       {health.status === 'connected' && health.demo_mode && (
         <div
-          className="card-subtle"
+          className="alert alert-warning"
           style={{
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: 14,
             flexWrap: 'wrap',
-            background: '#FFFBEB',
-            borderColor: '#FDE68A',
           }}
         >
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <FlaskConical size={18} color="#B45309" aria-hidden="true" />
-            <div className="text-sm" style={{ color: '#92400E' }}>
+            <FlaskConical size={18} aria-hidden="true" />
+            <div className="text-sm">
               <strong>Offline DEMO MODE active:</strong> Load a synthetic fixture without external API calls.
             </div>
           </div>

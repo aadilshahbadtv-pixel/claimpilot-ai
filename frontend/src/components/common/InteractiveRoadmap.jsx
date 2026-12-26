@@ -55,7 +55,7 @@ const STAGES = [
     short: 'Prepare',
     icon: FileCheck2,
     title: 'Receive your claim package.',
-    desc: 'Download an 11-section A4 PDF assessment report, review an interactive evidence checklist, and customise a factual claim email draft before sending.',
+    desc: 'Download a Warranty Claim Report PDF, review an interactive evidence checklist, and customise a factual claim email draft before sending.',
     previewType: 'prepare',
   },
   {
@@ -129,7 +129,7 @@ function StageVisual({ type }) {
       <div className="card-subtle stack-sm">
         <div className="text-sm text-muted" style={{ fontWeight: 600 }}>Submission-Ready Package</div>
         <div className="inline-actions">
-          <span className="badge badge-dark">11-Section A4 PDF</span>
+          <span className="badge badge-dark">Warranty Claim Report PDF</span>
           <span className="badge badge-neutral">Editable Email Draft</span>
           <span className="badge badge-neutral">Evidence Checklist</span>
         </div>

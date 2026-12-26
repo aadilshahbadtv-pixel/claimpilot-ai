@@ -117,7 +117,7 @@ function StageBody({ index }) {
       <div className="form-grid">
         <div className="card" style={{ padding: 12 }}>
           <FileText size={16} color="var(--accent-secondary)" />
-          <div style={{ fontWeight: 700, fontSize: 13.5, marginTop: 6 }}>11-Section PDF</div>
+          <div style={{ fontWeight: 700, fontSize: 13.5, marginTop: 6 }}>Warranty Claim Report PDF</div>
           <div className="text-muted" style={{ fontSize: 12 }}>Citations + checklist</div>
         </div>
         <div className="card" style={{ padding: 12 }}>

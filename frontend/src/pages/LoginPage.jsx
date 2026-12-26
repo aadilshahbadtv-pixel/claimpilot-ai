@@ -47,7 +47,7 @@ export function LoginPage() {
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: 10 }}>
           <Logo dark={resolved === 'dark'} size={34} />
           <div>
-            <h1 style={{ fontSize: '1.45rem', fontWeight: 800, letterSpacing: 'var(--tracking-snug)' }}>Welcome back</h1>
+            <h1 style={{ fontSize: '1.45rem', fontWeight: 700, letterSpacing: 'var(--tracking-snug)' }}>Welcome back</h1>
             <p className="text-muted text-sm mt-2">Sign in to your ClaimPilot workspace.</p>
           </div>
         </div>
@@ -59,23 +59,30 @@ export function LoginPage() {
           </div>
         )}
 
-        <label className="field">
-          <span className="field-label">Email address</span>
+        <div className="field">
+          <label htmlFor="login-email" className="field-label">Email address</label>
           <input
+            id="login-email"
+            name="email"
             type="email"
             className="input"
             autoComplete="email"
+            inputMode="email"
+            autoCapitalize="none"
+            spellCheck={false}
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
             placeholder="you@example.com"
           />
-        </label>
+        </div>
 
-        <label className="field">
-          <span className="field-label">Password</span>
+        <div className="field">
+          <label htmlFor="login-password" className="field-label">Password</label>
           <div className="auth-pw-wrap">
             <input
+              id="login-password"
+              name="password"
               type={showPassword ? 'text' : 'password'}
               className="input"
               autoComplete="current-password"
@@ -94,10 +101,10 @@ export function LoginPage() {
               {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
             </button>
           </div>
-        </label>
+        </div>
 
-        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.86rem', cursor: 'pointer' }}>
-          <input type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
+        <label htmlFor="login-remember" style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: '0.86rem', cursor: 'pointer' }}>
+          <input id="login-remember" type="checkbox" checked={rememberMe} onChange={(e) => setRememberMe(e.target.checked)} />
           <span>Remember me (14 days)</span>
         </label>
 
@@ -106,7 +113,7 @@ export function LoginPage() {
         </button>
 
         <div className="stack-sm text-sm text-muted" style={{ textAlign: 'center', marginTop: 4 }}>
-          <div>No account? <Link to="/register" style={{ fontWeight: 600, color: 'var(--accent-secondary)' }}>Create account</Link></div>
+          <div>No account? <Link to="/register" style={{ fontWeight: 600, color: 'var(--accent-secondary-text)' }}>Create account</Link></div>
           <div><Link to="/guest" style={{ fontWeight: 500 }}>Continue as Guest</Link></div>
         </div>
       </form>

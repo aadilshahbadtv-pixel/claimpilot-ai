@@ -253,7 +253,7 @@ def download_claim_report_pdf(
     report = build_claim_report(record.assessment, timezone_name=settings.timezone)
     store.save_report(claim_id, report)
     pdf_bytes = generate_claim_report_pdf(report)
-    filename = f"ClaimPilot_Report_{report.claim_reference}.pdf"
+    filename = f"Warranty_Claim_Report_{report.claim_reference}.pdf"
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

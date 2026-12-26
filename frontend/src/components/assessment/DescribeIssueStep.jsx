@@ -79,7 +79,7 @@ export function DescribeIssueStep() {
       </div>
 
       <div className="alert alert-info">
-        <Info size={18} className="alert-icon" color="#2563EB" aria-hidden="true" />
+        <Info size={18} className="alert-icon" aria-hidden="true" />
         <div className="alert-content">
           Describe <strong>observable symptoms</strong>. All answers below are treated as user-reported statements,
           not independently verified facts. Choosing &ldquo;Not sure&rdquo; tells the agent to reflect uncertainty rather than assuming no damage.
