@@ -25,9 +25,8 @@ export function ProductPassportPage() {
     load();
   }, [load]);
 
-  const handleStartClaim = async () => {
-    const claim = await api.createPersistentClaim({ product_id: productId });
-    navigate(`/claims/${claim.id}`);
+  const handleStartClaim = () => {
+    navigate(`/claims/new?productId=${encodeURIComponent(productId)}`);
   };
 
   const handleUploadDoc = async (e) => {

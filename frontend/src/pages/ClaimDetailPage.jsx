@@ -2,9 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Copy,
   Download,
+  Edit3,
   ExternalLink,
   GitBranch,
   Loader2,
@@ -16,10 +18,13 @@ import {
   Trash2,
 } from 'lucide-react';
 import { AgentProgressTrace } from '../components/assessment/AgentProgressTrace';
+import { CollapsibleSourceList } from '../components/assessment/CollapsibleSourceList';
+import { IssueTextarea } from '../components/common/IssueTextarea';
 import { useTheme } from '../context/ThemeContext';
 import { api } from '../services/api';
 import { buildGmailComposeUrl, buildMailtoLaunch, downloadEmlDraft } from '../utils/emailUtils';
-import { copyToClipboard, isSafeExternalUrl } from '../utils/formatters';
+import { copyToClipboard } from '../utils/formatters';
+import { detectProductContext } from '../utils/productContext';
 
 const CLAIM_STATUSES = [
   'draft',
@@ -57,6 +62,11 @@ export function ClaimDetailPage() {
     extended_warranty_provider: '',
   });
   const [rejText, setRejText] = useState('');
+  const [rejBusy, setRejBusy] = useState(false);
+  const [rejStatus, setRejStatus] = useState('');
+  const [rejReply, setRejReply] = useState({ recipient: '', subject: '', body: '' });
+  const [rejNotice, setRejNotice] = useState('');
+  const rejInFlightRef = useRef(false);
   const [emailPurpose, setEmailPurpose] = useState('warranty_claim');
   const [emailRecipient, setEmailRecipient] = useState('');
   const [emailIssueOverride, setEmailIssueOverride] = useState('');
@@ -183,13 +193,27 @@ export function ClaimDetailPage() {
   };
 
   const handleRejection = async (e) => {
-    e.preventDefault();
+    e?.preventDefault();
+    if (rejInFlightRef.current || rejText.trim().length < 10) return;
+    rejInFlightRef.current = true;
+    setRejBusy(true);
+    setRejNotice('');
+    setRejStatus("Analysing the manufacturer's response...");
     setError(null);
     try {
-      await api.analyzePersistentRejection(claimId, { rejection_reason: rejText });
+      const res = await api.analyzePersistentRejection(claimId, { rejection_reason: rejText.trim() });
+      setRejReply({
+        recipient: emailRecipient || '',
+        subject: res?.followup_email_subject || '',
+        body: res?.followup_email_body || '',
+      });
       await load();
     } catch (err) {
       setError(err.message);
+    } finally {
+      rejInFlightRef.current = false;
+      setRejBusy(false);
+      setRejStatus('');
     }
   };
 
@@ -258,25 +282,53 @@ export function ClaimDetailPage() {
         ))}
       </div>
 
-      {tab === 'overview' && (
-        <form className="card stack-md" onSubmit={startInvestigation}>
-          <label className="field">
-            <span className="field-label">Describe the product issue *</span>
-            <textarea className="textarea" required value={issueForm.issue_description} onChange={(e) => setIssueForm((p) => ({ ...p, issue_description: e.target.value }))} placeholder="Describe observable symptoms, onset, and usage..." />
-          </label>
-          <div className="form-grid-3">
-            <label className="field"><span className="field-label">Issue start date</span><input type="date" className="input" value={issueForm.issue_start_date} onChange={(e) => setIssueForm((p) => ({ ...p, issue_start_date: e.target.value }))} /></label>
-            <label className="field"><span className="field-label">Physical damage</span><select className="select" value={issueForm.reported_damage} onChange={(e) => setIssueForm((p) => ({ ...p, reported_damage: e.target.value }))}><option value="unknown">Not sure</option><option value="no">No</option><option value="yes">Yes</option></select></label>
-            <label className="field"><span className="field-label">Liquid damage</span><select className="select" value={issueForm.liquid_damage} onChange={(e) => setIssueForm((p) => ({ ...p, liquid_damage: e.target.value }))}><option value="unknown">Not sure</option><option value="no">No</option><option value="yes">Yes</option></select></label>
-          </div>
-          <div className="inline-actions">
-            <button type="submit" className="btn btn-primary" disabled={running}>
-              {running ? <><Loader2 size={15} style={{ animation: 'spin 0.9s linear infinite' }} /> Running Agent...</> : <><Play size={15} /> Launch AI Agent Investigation</>}
-            </button>
-            <button type="button" className="btn btn-secondary" onClick={() => api.updatePersistentClaim(claimId, issueForm)}>Save Draft</button>
-          </div>
-        </form>
-      )}
+      {tab === 'overview' && (() => {
+        const snap = claim.product_snapshot || {};
+        const pCtx = detectProductContext({
+          productName: claim.product_name || snap.product_name || '',
+          category: snap.product_category || snap.category || '',
+          notes: snap.warranty_information || '',
+        });
+        return (
+          <form className="card stack-md" onSubmit={startInvestigation}>
+            {pCtx.unsupportedNotice && (
+              <div className="alert alert-warning" role="status">
+                <AlertTriangle size={17} className="alert-icon" aria-hidden="true" />
+                <div className="alert-content text-sm">
+                  <strong>Service / Consulting Invoice:</strong> {pCtx.unsupportedNotice}
+                </div>
+              </div>
+            )}
+            <div className="field">
+              <label htmlFor="detail-issue-desc" className="field-label">Describe the product issue *</label>
+              <IssueTextarea
+                id="detail-issue-desc"
+                value={issueForm.issue_description}
+                onChange={(e) => setIssueForm((p) => ({ ...p, issue_description: e.target.value }))}
+                placeholder={pCtx.placeholder}
+                rows={4}
+                maxLength={2000}
+                required
+              />
+            </div>
+            <div className="form-grid-3">
+              <label className="field"><span className="field-label">Issue start date</span><input type="date" className="input" value={issueForm.issue_start_date} onChange={(e) => setIssueForm((p) => ({ ...p, issue_start_date: e.target.value }))} /></label>
+              {pCtx.showPhysicalDamage && (
+                <label className="field"><span className="field-label">Physical damage</span><select className="select" value={issueForm.reported_damage} onChange={(e) => setIssueForm((p) => ({ ...p, reported_damage: e.target.value }))}><option value="unknown">Not sure</option><option value="no">No</option><option value="yes">Yes</option></select></label>
+              )}
+              {pCtx.showLiquidDamage && (
+                <label className="field"><span className="field-label">Liquid damage</span><select className="select" value={issueForm.liquid_damage} onChange={(e) => setIssueForm((p) => ({ ...p, liquid_damage: e.target.value }))}><option value="unknown">Not sure</option><option value="no">No</option><option value="yes">Yes</option></select></label>
+              )}
+            </div>
+            <div className="inline-actions">
+              <button type="submit" className="btn btn-primary" disabled={running}>
+                {running ? <><Loader2 size={15} style={{ animation: 'spin 0.9s linear infinite' }} /> Running Agent...</> : <><Play size={15} /> Analyse Warranty</>}
+              </button>
+              <button type="button" className="btn btn-secondary" onClick={() => api.updatePersistentClaim(claimId, issueForm)}>Save Draft</button>
+            </div>
+          </form>
+        );
+      })()}
 
       {tab === 'agent' && (
         <div className="stack-sm">
@@ -296,6 +348,30 @@ export function ClaimDetailPage() {
             }))}
             runState={agentLive?.run_state || claim.investigation_status || 'idle'}
           />
+          {agentLive?.run_state === 'requires_user_input' && (
+            <section className="card stack-sm" style={{ borderColor: 'var(--warning-border)', background: 'var(--warning-bg)' }} role="status">
+              <div className="inline-actions" style={{ gap: 8 }}>
+                <AlertTriangle size={18} color="var(--warning-text)" aria-hidden="true" />
+                <strong style={{ color: 'var(--warning-text)' }}>More information is required</strong>
+              </div>
+              <p className="text-sm">We need a few more details about your product before we can continue the warranty investigation.</p>
+              <div className="inline-actions">
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  onClick={() => {
+                    setTab('overview');
+                    window.setTimeout(() => document.getElementById('detail-issue-desc')?.focus(), 60);
+                  }}
+                >
+                  <Edit3 size={14} aria-hidden="true" /> Provide More Information
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={running} onClick={() => startInvestigation(null, { useFallbackModel: false })}>
+                  <RotateCcw size={14} aria-hidden="true" /> Try Again
+                </button>
+              </div>
+            </section>
+          )}
           {(agentLive?.run_state === 'failed' || agentLive?.run_state === 'cancelled') && agentLive?.error_message && (
             <div className="alert alert-error" role="alert">
               <AlertCircle size={18} className="alert-icon" aria-hidden="true" />
@@ -303,7 +379,10 @@ export function ClaimDetailPage() {
                 <div>{agentLive.error_message}</div>
                 <div className="inline-actions">
                   <button type="button" className="btn btn-primary btn-sm" disabled={running} onClick={() => startInvestigation(null, { useFallbackModel: false })}>
-                    <RotateCcw size={14} aria-hidden="true" /> Retry Investigation
+                    <RotateCcw size={14} aria-hidden="true" /> Try Again
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setTab('overview')}>
+                    <Edit3 size={14} aria-hidden="true" /> Provide More Information
                   </button>
                   {agentLive.can_retry_fallback && (
                     <button type="button" className="btn btn-secondary btn-sm" disabled={running} onClick={() => startInvestigation(null, { useFallbackModel: true })}>
@@ -340,22 +419,9 @@ export function ClaimDetailPage() {
                 </label>
               ))}
             </div>
-            <div className="sources-grid">
-              {(claim.research_sources || []).map((s) => (
-                <div key={s.source_id} className="source-card">
-                  <div className="source-card-top">
-                    <span className="source-id">[{s.citation_index}] {s.source_id}</span>
-                    <span className="badge badge-neutral">{s.domain}</span>
-                  </div>
-                  <div className="source-title">{s.title}</div>
-                  <p className="source-excerpt">{s.relevant_finding?.slice(0, 220)}</p>
-                  {isSafeExternalUrl(s.url) && (
-                    <a href={s.url} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }}>
-                      Open Source <ExternalLink size={13} />
-                    </a>
-                  )}
-                </div>
-              ))}
+            <div className="card stack-sm">
+              <h3 className="card-title">Retrieved Sources</h3>
+              <CollapsibleSourceList sources={claim.research_sources || []} />
             </div>
           </div>
         ) : (
@@ -473,20 +539,98 @@ export function ClaimDetailPage() {
 
       {tab === 'rejection' && (
         <div className="card stack-md">
-          <div className="inline-actions"><ShieldQuestion size={18} /><h3 className="card-title">Rejected Claim Recovery Assistant</h3></div>
+          <div className="inline-actions"><ShieldQuestion size={18} /><h3 className="card-title">Rejection Assist — Response Analysis</h3></div>
+          <p className="card-subtitle">
+            Paste the rejection or support response you received so we can compare it with your claim and prepare a contextual follow-up reply.
+          </p>
           <form className="stack-sm" onSubmit={handleRejection}>
-            <textarea className="textarea" required minLength={10} value={rejText} onChange={(e) => setRejText(e.target.value)} placeholder="Paste the manufacturer's rejection email or service job-sheet note..." />
-            <button type="submit" className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={!assess}>Analyze Rejection &amp; Draft Follow-Up</button>
-          </form>
-          {claim.rejection_analysis && (
-            <div className="card-subtle stack-sm">
-              <strong>Summary:</strong>
-              <p className="text-sm">{claim.rejection_analysis.summary}</p>
-              <strong>Policy Comparison:</strong>
-              <p className="text-sm text-muted">{claim.rejection_analysis.policy_comparison}</p>
-              <pre className="font-mono text-sm" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface)', padding: 12, borderRadius: 10, border: '1px solid var(--border)' }}>{claim.rejection_analysis.followup_email_body}</pre>
+            <div className="field">
+              <label htmlFor="detail-rej-input" className="field-label">Paste the manufacturer&apos;s response</label>
+              <IssueTextarea
+                id="detail-rej-input"
+                value={rejText}
+                onChange={(e) => setRejText(e.target.value)}
+                placeholder="Paste the exact rejection email or service job-sheet response here..."
+                rows={5}
+                maxLength={3000}
+                required
+                disabled={rejBusy}
+              />
             </div>
-          )}
+            <div className="inline-actions">
+              <button type="submit" className="btn btn-primary btn-sm" disabled={!assess || rejBusy || rejText.trim().length < 10}>
+                {rejBusy ? (
+                  <><Loader2 size={14} style={{ animation: 'spin 0.9s linear infinite' }} aria-hidden="true" /> {rejStatus || 'Analysing response...'}</>
+                ) : (
+                  'Generate Reply'
+                )}
+              </button>
+              {rejText && (
+                <button type="button" className="btn btn-secondary btn-sm" disabled={rejBusy} onClick={() => setRejText('')}>
+                  Clear
+                </button>
+              )}
+            </div>
+          </form>
+
+          {claim.rejection_analysis && (() => {
+            const effRecipient = rejReply.recipient !== '' ? rejReply.recipient : '';
+            const effSubject = rejReply.subject || claim.rejection_analysis.followup_email_subject || '';
+            const effBody = rejReply.body || claim.rejection_analysis.followup_email_body || '';
+            return (
+              <div className="card-subtle stack-md">
+                <div className="stack-sm">
+                  <strong>Analysis summary:</strong>
+                  <p className="text-sm">{claim.rejection_analysis.summary}</p>
+                  <strong>Comparison against retrieved evidence:</strong>
+                  <p className="text-sm text-muted">{claim.rejection_analysis.policy_comparison}</p>
+                </div>
+
+                <div className="stack-sm">
+                  <label className="field">
+                    <span className="field-label">Recipient (optional — enter verified support email)</span>
+                    <input type="email" className="input" value={effRecipient} onChange={(e) => setRejReply((p) => ({ ...p, recipient: e.target.value, subject: effSubject, body: effBody }))} placeholder="Paste official support email address" />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Subject</span>
+                    <input type="text" className="input" value={effSubject} onChange={(e) => setRejReply((p) => ({ ...p, subject: e.target.value, body: effBody }))} />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Follow-up reply body (editable)</span>
+                    <textarea className="textarea font-mono" style={{ minHeight: 200, fontSize: 13 }} value={effBody} onChange={(e) => setRejReply((p) => ({ ...p, body: e.target.value, subject: effSubject }))} />
+                  </label>
+                  <div className="inline-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('rej-reply', effBody)}>
+                      <Copy size={14} aria-hidden="true" /> {copied === 'rej-reply' ? 'Reply Copied' : 'Copy Reply'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        const launch = buildMailtoLaunch({ recipient: effRecipient, subject: effSubject, body: effBody });
+                        if (!launch.recipientValid) {
+                          setRejNotice('Invalid recipient email format. Fix or clear it first.');
+                          return;
+                        }
+                        if (launch.isTooLong) {
+                          setRejNotice('Reply is too long for a mailto link. Only recipient and subject were pre-filled — please use Copy Reply.');
+                        } else {
+                          setRejNotice('Opening your default mail client with your reply pre-filled. Review and send manually.');
+                        }
+                        window.location.href = launch.url;
+                      }}
+                    >
+                      <Mail size={14} aria-hidden="true" /> Compose Email
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={rejBusy || rejText.trim().length < 10} onClick={handleRejection}>
+                      <RotateCcw size={14} aria-hidden="true" /> Regenerate Reply
+                    </button>
+                  </div>
+                  {rejNotice && <div className="alert alert-info text-sm" role="status">{rejNotice}</div>}
+                </div>
+              </div>
+            );
+          })()}
         </div>
       )}
 

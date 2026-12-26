@@ -16,6 +16,7 @@ import {
   ShieldQuestion,
 } from 'lucide-react';
 import { useClaim } from '../../context/ClaimContext';
+import { IssueTextarea } from '../common/IssueTextarea';
 import { api } from '../../services/api';
 import { buildGmailComposeUrl, buildMailtoLaunch, downloadEmlDraft } from '../../utils/emailUtils';
 import { copyToClipboard, formatReportAsText, isSafeExternalUrl } from '../../utils/formatters';
@@ -50,7 +51,10 @@ export function PrepareClaimStep() {
   const [issueOverrideText, setIssueOverrideText] = useState('');
   const [rejectionText, setRejectionText] = useState('');
   const [rejectionDate, setRejectionDate] = useState('');
+  const [rejReply, setRejReply] = useState({ recipient: '', subject: '', body: '' });
+  const [rejNotice, setRejNotice] = useState('');
   const emailSectionRef = useRef(null);
+  const rejInFlightRef = useRef(false);
 
   useEffect(() => {
     if (assessment && !report && !loading.report) {
@@ -118,12 +122,25 @@ export function PrepareClaimStep() {
   };
 
   const handleRejectionSubmit = async (e) => {
-    e.preventDefault();
-    if (rejectionText.trim().length < 10) return;
-    await runRejectionAssist({
-      rejectionReason: rejectionText.trim(),
-      manufacturerResponseDate: rejectionDate || null,
-    });
+    e?.preventDefault();
+    if (rejInFlightRef.current || loading.rejection || rejectionText.trim().length < 10) return;
+    rejInFlightRef.current = true;
+    setRejNotice('');
+    try {
+      const res = await runRejectionAssist({
+        rejectionReason: rejectionText.trim(),
+        manufacturerResponseDate: rejectionDate || null,
+      });
+      if (res) {
+        setRejReply({
+          recipient: emailDraft.recipient || '',
+          subject: res.followup_email_subject || '',
+          body: res.followup_email_body || '',
+        });
+      }
+    } finally {
+      rejInFlightRef.current = false;
+    }
   };
 
   if (!assessment) {
@@ -432,16 +449,17 @@ export function PrepareClaimStep() {
             </label>
           </div>
 
-          <label className="field">
-            <span className="field-label">Reported issue description (editable)</span>
-            <textarea
-              className="textarea"
-              rows={3}
+          <div className="field">
+            <label htmlFor="email-issue-override" className="field-label">Reported issue description (editable)</label>
+            <IssueTextarea
+              id="email-issue-override"
               value={issueOverrideText}
               onChange={(e) => setIssueOverrideText(e.target.value)}
               placeholder="Describe what happens when you use the product (e.g., Screen stopped responding to touch after a normal restart.)"
+              rows={3}
+              maxLength={2000}
             />
-          </label>
+          </div>
 
           {/* Intelligent Clarification Panel when description is empty, gibberish, irrelevant, or vague */}
           {emailDraft.clarification_required && validation && (
@@ -660,25 +678,26 @@ export function PrepareClaimStep() {
       {activeTab === 'rejection' && (
         <div id="panel-rejection" role="tabpanel" aria-labelledby="tab-rejection" className="card stack-md">
           <div>
-            <h2 className="card-title">Claim rejection assistance</h2>
+            <h2 className="card-title">Rejection Assist — Response Analysis</h2>
             <p className="card-subtitle">
-              Received a rejection or unclear reply from the manufacturer? Paste it below to compare it objectively against retrieved evidence and draft a polite clarification request.
+              Paste the rejection or support response you received so we can compare it with your claim and prepare a follow-up reply.
             </p>
           </div>
 
           <form className="stack-md" onSubmit={handleRejectionSubmit}>
-            <label className="field">
-              <span className="field-label">Manufacturer rejection reason or correspondence *</span>
-              <textarea
-                className="textarea"
-                rows={4}
-                required
-                minLength={10}
+            <div className="field">
+              <label htmlFor="prep-rej-input" className="field-label">Paste the manufacturer&apos;s response</label>
+              <IssueTextarea
+                id="prep-rej-input"
                 value={rejectionText}
                 onChange={(e) => setRejectionText(e.target.value)}
                 placeholder="Paste the exact reason from your service job sheet or rejection email..."
+                rows={5}
+                maxLength={3000}
+                required
+                disabled={loading.rejection}
               />
-            </label>
+            </div>
             <label className="field" style={{ maxWidth: 260 }}>
               <span className="field-label">Response date (optional)</span>
               <input
@@ -686,6 +705,7 @@ export function PrepareClaimStep() {
                 className="input"
                 value={rejectionDate}
                 onChange={(e) => setRejectionDate(e.target.value)}
+                disabled={loading.rejection}
               />
             </label>
             {error?.scope === 'rejection' && (
@@ -694,61 +714,107 @@ export function PrepareClaimStep() {
                 <div className="alert-content">{error.message}</div>
               </div>
             )}
-            <div>
-              <button type="submit" className="btn btn-primary" disabled={loading.rejection}>
-                {loading.rejection ? 'Analyzing rejection...' : 'Analyze Rejection & Draft Follow-Up'}
+            <div className="inline-actions">
+              <button type="submit" className="btn btn-primary" disabled={loading.rejection || rejectionText.trim().length < 10}>
+                {loading.rejection ? (
+                  <>
+                    <Loader2 size={15} style={{ animation: 'spin 0.9s linear infinite' }} aria-hidden="true" />
+                    <span>Analysing the manufacturer&apos;s response...</span>
+                  </>
+                ) : (
+                  'Generate Reply'
+                )}
               </button>
+              {rejectionText && (
+                <button type="button" className="btn btn-secondary" disabled={loading.rejection} onClick={() => setRejectionText('')}>
+                  Clear
+                </button>
+              )}
             </div>
           </form>
 
-          {rejectionResult && (
-            <div className="stack-md mt-2">
-              <div className="card-subtle">
-                <strong className="text-sm">Rejection summary</strong>
-                <p className="text-sm mt-2">{rejectionResult.summary}</p>
-                <strong className="text-sm mt-3" style={{ display: 'block' }}>Comparison against retrieved policy evidence</strong>
-                <p className="text-muted text-sm mt-2">{rejectionResult.policy_comparison}</p>
-              </div>
-
-              <div className="workspace-grid">
+          {rejectionResult && (() => {
+            const effRecipient = rejReply.recipient;
+            const effSubject = rejReply.subject || rejectionResult.followup_email_subject || '';
+            const effBody = rejReply.body || rejectionResult.followup_email_body || '';
+            return (
+              <div className="stack-md mt-2">
                 <div className="card-subtle">
-                  <strong className="text-sm">Missing / helpful evidence</strong>
-                  <ul className="text-sm text-muted mt-2" style={{ paddingLeft: 18 }}>
-                    {rejectionResult.missing_evidence.map((m, i) => <li key={i}>{m}</li>)}
-                  </ul>
+                  <strong className="text-sm">Analysis summary</strong>
+                  <p className="text-sm mt-2">{rejectionResult.summary}</p>
+                  <strong className="text-sm mt-3" style={{ display: 'block' }}>Comparison against retrieved policy evidence</strong>
+                  <p className="text-muted text-sm mt-2">{rejectionResult.policy_comparison}</p>
                 </div>
-                <div className="card-subtle">
-                  <strong className="text-sm">Clarification questions to ask</strong>
-                  <ul className="text-sm text-muted mt-2" style={{ paddingLeft: 18 }}>
-                    {rejectionResult.clarification_questions.map((q, i) => <li key={i}>{q}</li>)}
-                  </ul>
-                </div>
-              </div>
 
-              <div className="card-subtle stack-sm">
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                  <strong className="text-sm">Suggested follow-up email</strong>
-                  <button
-                    type="button"
-                    className="btn btn-secondary btn-sm"
-                    onClick={() => handleCopy('rej-email', `Subject: ${rejectionResult.followup_email_subject}\n\n${rejectionResult.followup_email_body}`)}
-                  >
-                    {copiedKey === 'rej-email' ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
-                    <span>{copiedKey === 'rej-email' ? 'Copied' : 'Copy Follow-Up Email'}</span>
-                  </button>
+                <div className="workspace-grid">
+                  <div className="card-subtle">
+                    <strong className="text-sm">Missing / helpful evidence</strong>
+                    <ul className="text-sm text-muted mt-2" style={{ paddingLeft: 18 }}>
+                      {rejectionResult.missing_evidence.map((m, i) => <li key={i}>{m}</li>)}
+                    </ul>
+                  </div>
+                  <div className="card-subtle">
+                    <strong className="text-sm">Clarification questions to ask</strong>
+                    <ul className="text-sm text-muted mt-2" style={{ paddingLeft: 18 }}>
+                      {rejectionResult.clarification_questions.map((q, i) => <li key={i}>{q}</li>)}
+                    </ul>
+                  </div>
                 </div>
-                <div className="text-sm"><strong>Subject:</strong> {rejectionResult.followup_email_subject}</div>
-                <pre className="font-mono text-sm" style={{ whiteSpace: 'pre-wrap', background: 'var(--surface)', padding: 12, borderRadius: 10, border: '1px solid var(--border)', margin: 0 }}>
-                  {rejectionResult.followup_email_body}
-                </pre>
-              </div>
 
-              <div className="alert alert-warning">
-                <AlertTriangle size={16} className="alert-icon" aria-hidden="true" />
-                <div className="alert-content text-sm">{rejectionResult.disclaimer}</div>
+                <div className="card-subtle stack-sm">
+                  <strong className="text-sm">Editable follow-up reply</strong>
+                  <label className="field">
+                    <span className="field-label">Recipient (optional — enter verified support email)</span>
+                    <input type="email" className="input" value={effRecipient} onChange={(e) => setRejReply((p) => ({ ...p, recipient: e.target.value, subject: effSubject, body: effBody }))} placeholder="Paste official support email address" />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Subject</span>
+                    <input type="text" className="input" value={effSubject} onChange={(e) => setRejReply((p) => ({ ...p, subject: e.target.value, body: effBody }))} />
+                  </label>
+                  <label className="field">
+                    <span className="field-label">Reply body</span>
+                    <textarea className="textarea font-mono" style={{ minHeight: 200, fontSize: 13 }} value={effBody} onChange={(e) => setRejReply((p) => ({ ...p, subject: effSubject, body: e.target.value }))} />
+                  </label>
+                  <div className="inline-actions" style={{ flexWrap: 'wrap', gap: 8 }}>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('rej-email', effBody)}>
+                      {copiedKey === 'rej-email' ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
+                      <span>{copiedKey === 'rej-email' ? 'Reply Copied' : 'Copy Reply'}</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-primary btn-sm"
+                      onClick={() => {
+                        const launch = buildMailtoLaunch({ recipient: effRecipient, subject: effSubject, body: effBody });
+                        if (!launch.recipientValid) {
+                          setRejNotice('Invalid recipient email format. Fix or clear it first.');
+                          return;
+                        }
+                        if (launch.isTooLong) {
+                          setRejNotice('Reply is too long for a mailto link. Only recipient and subject were pre-filled — please use Copy Reply.');
+                        } else {
+                          setRejNotice('Opening your default email client. Review carefully before sending.');
+                        }
+                        window.location.href = launch.url;
+                      }}
+                    >
+                      <Mail size={14} aria-hidden="true" />
+                      <span>Compose Email</span>
+                    </button>
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={loading.rejection || rejectionText.trim().length < 10} onClick={handleRejectionSubmit}>
+                      <RotateCw size={14} aria-hidden="true" />
+                      <span>Regenerate Reply</span>
+                    </button>
+                  </div>
+                  {rejNotice && <div className="alert alert-info text-sm" role="status">{rejNotice}</div>}
+                </div>
+
+                <div className="alert alert-warning">
+                  <AlertTriangle size={16} className="alert-icon" aria-hidden="true" />
+                  <div className="alert-content text-sm">{rejectionResult.disclaimer}</div>
+                </div>
               </div>
-            </div>
-          )}
+            );
+          })()}
         </div>
       )}
     </div>

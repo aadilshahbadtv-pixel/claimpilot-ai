@@ -17,6 +17,8 @@ from app.services.warranty_service import (
     _extract_policy_effective_date,
 )
 from app.utils.date_calculator import get_today_india, parse_duration_months
+from app.utils.product_context import detect_product_context, evaluate_source_relevance
+from app.utils.source_format import format_source_title
 from app.utils.source_validator import classify_source
 
 
@@ -46,7 +48,7 @@ def extract_support_channels(evidence: List[EvidenceRecord]) -> List[SupportChan
             seen_urls.add(u.lower())
             channels.append(
                 SupportChannel(
-                    label=ev.title[:90],
+                    label=format_source_title(ev.title, u, ev.domain),
                     url=u,
                     domain=ev.domain,
                     source_id=ev.source_id,
@@ -63,23 +65,33 @@ def classify_evidence(
     invoice: ExtractedInvoice,
 ) -> List[EvidenceRecord]:
     today_str = get_today_india().isoformat()
+    prod_ctx = detect_product_context(
+        invoice.product_name,
+        invoice.product_category,
+        invoice.brand or invoice.manufacturer,
+    )
     classified = []
     for hit in raw_results:
         cls = classify_source(hit.url, hit.title, hit.content, invoice.brand or invoice.manufacturer)
         if not cls.safe_url:
             continue
+        relevance, rel_note = evaluate_source_relevance(prod_ctx, hit.title, cls.safe_url, hit.content)
         rank = 1
-        if cls.is_official and cls.is_india_specific and not cls.has_foreign_region_path:
+        if cls.is_official and cls.is_india_specific and not cls.has_foreign_region_path and relevance == "relevant":
+            rank = 5
+        elif cls.is_official and cls.is_india_specific and not cls.has_foreign_region_path and relevance != "unrelated_product_line":
             rank = 4
-        elif cls.is_official:
+        elif cls.is_official and relevance != "unrelated_product_line":
             rank = 3
-        elif cls.is_india_specific and cls.policy_type == "standard_manufacturer":
+        elif cls.is_india_specific and cls.policy_type == "standard_manufacturer" and relevance != "unrelated_product_line":
             rank = 2
-        classified.append((rank, hit, cls))
+        elif relevance == "unrelated_product_line":
+            rank = 0
+        classified.append((rank, hit, cls, relevance, rel_note))
 
     classified.sort(key=lambda item: (item[0], item[1].score), reverse=True)
     evidence: List[EvidenceRecord] = []
-    for idx, (_, hit, cls) in enumerate(classified[:8], start=1):
+    for idx, (_, hit, cls, relevance, rel_note) in enumerate(classified[:8], start=1):
         ver_status = _determine_verification_status(
             is_official=cls.is_official,
             is_india_specific=cls.is_india_specific,
@@ -87,7 +99,13 @@ def classify_evidence(
             policy_type=cls.policy_type,
             content_length=len(hit.content or ""),
         )
-        if not cls.is_official:
+        # Never promote an unrelated product-line page (e.g. TV warranty for a washing machine) as confirmed relevant evidence!
+        if relevance == "unrelated_product_line" and ver_status == "Official source — relevant evidence retrieved":
+            ver_status = "Official source — applicability uncertain"
+
+        if rel_note:
+            limitation = rel_note
+        elif not cls.is_official:
             limitation = "Secondary/third-party webpage — cannot confirm official manufacturer policy."
         elif cls.has_foreign_region_path:
             limitation = "Official manufacturer page, but URL path appears non-India; verify regional applicability."
@@ -100,7 +118,7 @@ def classify_evidence(
             EvidenceRecord(
                 source_id=f"EV-{idx:03d}",
                 citation_index=idx,
-                title=hit.title,
+                title=format_source_title(hit.title, cls.safe_url, cls.domain),
                 url=cls.safe_url,
                 domain=cls.domain,
                 manufacturer=invoice.manufacturer or invoice.brand,

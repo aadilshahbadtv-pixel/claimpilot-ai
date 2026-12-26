@@ -386,12 +386,11 @@
 
 .vroadmap-node-col {
   display: flex;
-  flex-direction: column;
   align-items: center;
   justify-content: center;
   position: relative;
   z-index: 2;
-  gap: 6px;
+  align-self: center;
 }
 
 .vroadmap-node {
@@ -415,14 +414,20 @@
   box-shadow: 0 0 0 6px var(--accent-soft);
 }
 
+/* Position connector arrow outside flex flow so node circle stays EXACTLY vertically centered with its card */
 .vroadmap-arrow {
+  position: absolute;
+  top: calc(100% + 10px);
+  left: 50%;
+  transform: translateX(-50%);
   color: var(--text-muted);
+  pointer-events: none;
   transition: color var(--dur-norm) var(--ease-std), transform var(--dur-norm) var(--ease-std);
 }
 
 .vroadmap-item.active .vroadmap-arrow {
   color: var(--accent-secondary);
-  transform: translateY(2px);
+  transform: translate(-50%, 2px);
 }
 
 .vroadmap-card {
@@ -444,6 +449,18 @@
 .vroadmap-item.left .vroadmap-node-col { grid-column: 2; }
 .vroadmap-item.right .vroadmap-node-col { grid-column: 2; }
 .vroadmap-item.right .vroadmap-card-slot { grid-column: 3; }
+
+@media (max-width: 760px) {
+  .vroadmap-rail { left: 22px; }
+  .vroadmap-item {
+    grid-template-columns: 44px minmax(0, 1fr);
+    gap: 14px;
+  }
+  .vroadmap-item.left .vroadmap-node-col,
+  .vroadmap-item.right .vroadmap-node-col { grid-column: 1; grid-row: 1; }
+  .vroadmap-item.left .vroadmap-card-slot,
+  .vroadmap-item.right .vroadmap-card-slot { grid-column: 2; grid-row: 1; }
+}
 
 /* SCROLL-DRIVEN FEATURE CARD TRANSITION STAGE */
 .feat-scroll-wrapper {

@@ -95,6 +95,7 @@ export function ClaimProvider({ children }) {
   const [claimId, setClaimId] = useState(null);
   const [isDemoClaim, setIsDemoClaim] = useState(false);
   const [isSyntheticSample, setIsSyntheticSample] = useState(false);
+  const [existingProductContext, setExistingProductContext] = useState(null); // { productId, documents }
   const [uploadedFile, setUploadedFile] = useState(null);
   const [extractionMeta, setExtractionMeta] = useState(null);
   const [extractedSnapshot, setExtractedSnapshot] = useState({ ...EMPTY_INVOICE });
@@ -409,6 +410,54 @@ export function ClaimProvider({ children }) {
     [stopPolling]
   );
 
+  const loadExistingProduct = useCallback(
+    (product, documents = []) => {
+      if (!product) return false;
+      requestSeqRef.current += 1;
+      clearDownstreamResults();
+      const form = {
+        product_name: product.product_name ?? '',
+        brand: product.brand ?? '',
+        manufacturer: product.manufacturer ?? '',
+        model_number: product.model_number ?? '',
+        product_category: product.category ?? '',
+        serial_number: product.serial_number ?? '',
+        purchase_date: product.purchase_date ?? '',
+        purchase_price: product.purchase_price != null ? String(product.purchase_price) : '',
+        currency: product.currency ?? 'INR',
+        seller_name: product.seller_name ?? '',
+        invoice_number: product.invoice_number ?? '',
+        warranty_information: product.warranty_duration_months
+          ? `${product.warranty_duration_months} months standard warranty`
+          : '',
+        warranty_provider: product.warranty_provider ?? '',
+        extended_warranty_info: product.extended_warranty_details ?? '',
+        country_region: 'India',
+      };
+      setExistingProductContext({ productId: product.id, documents });
+      setClaimId(null); // created on submit as persistent claim referencing product_id
+      setIsDemoClaim(false);
+      setIsSyntheticSample(false);
+      setUploadedFile(null);
+      setExtractionMeta({
+        filename: documents[0]?.display_name || 'Saved product record (no invoice file attached)',
+        confidence: 'medium',
+        field_confidence: [],
+        field_warnings: [],
+        warnings: documents.length === 0 ? ['No invoice file is attached to this product yet.'] : [],
+        product_candidates: [],
+        extraction_method: 'reused_product_record',
+      });
+      setExtractedSnapshot(form);
+      setCorrectedInvoice(form);
+      setUserModifiedFields([]);
+      setSelectedCandidateIdx(0);
+      setStep(2);
+      return true;
+    },
+    [clearDownstreamResults]
+  );
+
   const runAssessment = useCallback(async ({ useFallbackModel = false } = {}) => {
     if (!claimId) {
       setError({ scope: 'assess', message: 'Missing claim session. Please upload your invoice again.' });
@@ -611,6 +660,7 @@ export function ClaimProvider({ children }) {
     stopPolling();
     assessInFlightRef.current = false;
     setClaimId(null);
+    setExistingProductContext(null);
     setIsDemoClaim(false);
     setIsSyntheticSample(false);
     setUploadedFile(null);
@@ -655,6 +705,7 @@ export function ClaimProvider({ children }) {
     step,
     setStep,
     claimId,
+    existingProductContext,
     isDemoClaim,
     isSyntheticSample,
     uploadedFile,
@@ -680,6 +731,7 @@ export function ClaimProvider({ children }) {
     error,
     setError,
     extractInvoice,
+    loadExistingProduct,
     loadSampleLiveClaim,
     loadDemoClaim,
     runAssessment,

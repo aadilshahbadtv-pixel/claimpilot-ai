@@ -200,9 +200,13 @@ export function AddProductPage() {
 
   const submit = async (confirmDuplicate = false) => {
     setError(null);
+    if (saving) return;
     if (!form.product_name.trim()) {
       setManualOpen(true);
       setError('Please enter at least the product name before saving.');
+      window.setTimeout(() => {
+        document.getElementById('prod-name')?.focus();
+      }, 60);
       return;
     }
     setSaving(true);
@@ -367,13 +371,22 @@ export function AddProductPage() {
               <div className="field"><label htmlFor="prod-dur" className="field-label">Warranty duration (months)</label><input id="prod-dur" type="number" min="1" max="240" className="input" placeholder="Leave blank if unknown" value={form.warranty_duration_months} onChange={(e) => setForm((p) => ({ ...p, warranty_duration_months: e.target.value }))} /></div>
               <div className="field"><label htmlFor="prod-ext" className="field-label">Extended warranty info (optional)</label><input id="prod-ext" className="input" value={form.extended_warranty_details} onChange={(e) => setForm((p) => ({ ...p, extended_warranty_details: e.target.value }))} /></div>
             </div>
-            <div className="actions-bar">
-              <Link to="/products" className="btn btn-secondary">Cancel</Link>
-              <button type="submit" className="btn btn-primary" disabled={saving}>{saving ? 'Saving...' : 'Save Product Passport'}</button>
-            </div>
           </form>
         )}
       </section>
+
+      {/* Product-level Action Area — ALWAYS visible outside the manual entry accordion */}
+      <div className="actions-bar" style={{ width: '100%' }}>
+        <Link to="/products" className="btn btn-secondary">Cancel</Link>
+        <button
+          type="button"
+          className="btn btn-primary btn-lg"
+          disabled={saving || extracting}
+          onClick={() => submit(false)}
+        >
+          {saving ? 'Saving...' : 'Save Product Passport'}
+        </button>
+      </div>
     </div>
   );
 }

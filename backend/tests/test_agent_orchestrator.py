@@ -69,7 +69,7 @@ def test_scenario_b_missing_duration_triggers_followup():
     )
     res = orch.run_investigation(rec.claim_id, rec.claim_reference, req, emit_progress=True)
     assert res is not None
-    assert any("Scenario B" in d for d in res.adaptive_decisions)
+    assert any("duration" in d.lower() for d in res.adaptive_decisions)
     followup = next(s for s in res.agent_trace if s.step_id == "adaptive_followup")
     assert followup.status == "completed"
 
@@ -113,7 +113,7 @@ def test_scenario_d_accidental_damage_branches_to_exclusion():
     res = orch.run_investigation(rec.claim_id, rec.claim_reference, req, emit_progress=True)
     assert res is not None
     assert res.eligibility.status == "POTENTIALLY_EXCLUDED"
-    assert "Scenario D" in (res.active_scenario or "")
+    assert "damage" in (res.active_scenario or "").lower()
 
 
 def test_scenario_f_expired_warranty_keeps_status_separate():

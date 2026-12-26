@@ -314,17 +314,17 @@ class ClaimPilotAgentOrchestrator:
             )
 
         if clarification_questions and emit_progress:
-            decision = "Scenario C — Product identity unclear; pausing to request targeted clarification."
+            decision = "Product identification is incomplete — paused to request missing details before searching."
             adaptive_decisions.append(decision)
             self._emit_step(
                 claim_id,
                 step_map,
                 "product_identity",
                 status="requires_user_input",
-                result_summary="Essential product identification is missing; clarification required before researching.",
+                result_summary="Missing product name or manufacturer. Provide the missing detail to continue.",
                 decision_note=decision,
                 decision=decision,
-                active_scenario="Scenario C — Product identity unclear",
+                active_scenario="Product identification required",
                 iterations_used=iterations,
                 emit=True,
             )
@@ -510,13 +510,13 @@ class ClaimPilotAgentOrchestrator:
 
             if duration_missing_initially and not extract_quick_duration_months(evidence)[0]:
                 followup_queries.append(f"{brand_label} {product_label} India warranty period months years official")
-                followup_reasons.append("Scenario B — Warranty duration missing; dispatched targeted duration search.")
+                followup_reasons.append("Warranty duration not found on invoice; ran targeted duration search.")
             if potential_damage_reported:
                 followup_queries.append(f"{brand_label} India warranty exclusions physical accidental liquid damage")
-                followup_reasons.append("Scenario D — User reported physical/liquid damage; dispatched targeted exclusion search.")
+                followup_reasons.append("Potential accidental or liquid damage noted; ran targeted exclusion search.")
             if has_potential_conflict:
                 followup_queries.append(f"{brand_label} India standard limited warranty terms duration {inv.model_number or ''}".strip())
-                followup_reasons.append("Scenario E — Conflicting warranty durations detected; ran official verification pass.")
+                followup_reasons.append("Conflicting warranty durations found; ran official verification search.")
             if has_extended_context:
                 provider = sanitize_untrusted_text(det.extended_warranty_provider or brand_label, max_length=60)
                 followup_queries.append(f"{provider} India extended warranty coverage terms claim procedure")
@@ -740,10 +740,10 @@ class ClaimPilotAgentOrchestrator:
         reasoning = strip_fake_probabilities(ai_payload.reasoning)
         uncertainties = [strip_fake_probabilities(u) for u in ai_payload.uncertainties if u.strip()]
 
-        active_scenario = "Scenario A — Standard investigation completed"
+        active_scenario = "Standard investigation completed"
         if warranty_calc.status == "Expired" and not has_potential_conflict:
-            active_scenario = "Scenario F — Standard warranty appears expired"
-            decision = "Scenario F — Standard warranty appears expired; recommending extended/paid support verification."
+            active_scenario = "Standard warranty appears expired"
+            decision = "Standard warranty appears expired; recommending extended warranty or paid support verification."
             if decision not in adaptive_decisions:
                 adaptive_decisions.append(decision)
             if final_status == "POTENTIALLY_ELIGIBLE":
@@ -753,33 +753,33 @@ class ClaimPilotAgentOrchestrator:
                     f"({warranty_calc.days_expired} day(s) ago)."
                 )
         elif potential_damage_reported:
-            active_scenario = "Scenario D — Potential accidental/liquid damage reported"
+            active_scenario = "Potential accidental/liquid damage reported"
             if final_status == "POTENTIALLY_ELIGIBLE":
                 final_status = "POTENTIALLY_EXCLUDED"
                 summary = "Reported physical or liquid damage may fall under standard warranty exclusions; verify accidental damage protection."
         elif has_potential_conflict:
-            active_scenario = "Scenario E — Conflicting warranty information disclosed"
+            active_scenario = "Conflicting warranty information flagged"
             if final_status == "POTENTIALLY_ELIGIBLE":
                 final_status = "INSUFFICIENT_INFORMATION"
                 summary = "Retrieved policy snippets show potentially conflicting warranty durations; manual verification is recommended."
         elif not evidence:
-            active_scenario = "Scenario G — Insufficient retrieved policy evidence"
+            active_scenario = "Insufficient retrieved policy evidence"
             final_status = "INSUFFICIENT_INFORMATION"
             summary = "Insufficient retrieved manufacturer warranty evidence to reach a preliminary assessment."
         elif not use_demo and not has_official_evidence and final_status == "POTENTIALLY_ELIGIBLE":
-            active_scenario = "Scenario G — Official India policy not confirmed"
+            active_scenario = "Official India policy not confirmed"
             final_status = "INSUFFICIENT_INFORMATION"
             summary = "Official India-specific manufacturer warranty policy could not be confirmed."
         elif not inv.purchase_date and final_status == "POTENTIALLY_ELIGIBLE":
-            active_scenario = "Scenario G — Purchase date missing"
+            active_scenario = "Purchase date missing"
             final_status = "INSUFFICIENT_INFORMATION"
             summary = "Purchase date is missing, so active warranty coverage cannot be confirmed."
         elif (det.physical_damage == "unknown" or det.liquid_damage == "unknown") and final_status == "POTENTIALLY_ELIGIBLE":
-            active_scenario = "Scenario G — Damage status unconfirmed"
+            active_scenario = "Damage history unconfirmed"
             final_status = "INSUFFICIENT_INFORMATION"
             summary = "Warranty coverage depends on damage status, which is currently marked 'Not sure'."
         elif duration_missing_initially:
-            active_scenario = "Scenario B — Warranty duration researched from policy"
+            active_scenario = "Warranty duration researched from policy"
 
         self._emit_step(
             claim_id,

@@ -21,10 +21,11 @@ import {
   Sparkles,
   XCircle,
 } from 'lucide-react';
+import { CollapsibleSourceList } from './CollapsibleSourceList';
 import { useClaim } from '../../context/ClaimContext';
 import { useTheme } from '../../context/ThemeContext';
 import { api } from '../../services/api';
-import { isSafeExternalUrl } from '../../utils/formatters';
+import { formatSourceTitle, getCleanDomain, getSafeSourceHref } from '../../utils/sourceFormat';
 
 function getStatusMeta(status) {
   if (status === 'POTENTIALLY_ELIGIBLE') {
@@ -106,7 +107,6 @@ export function AssessmentResultsStep() {
   const { assessment, setStep, fetchReport, toggleChecklist, loading } = useClaim();
   const { resolved } = useTheme();
   const [openAccordions, setOpenAccordions] = useState({});
-  const [expandedSources, setExpandedSources] = useState({});
   const [showAllFindings, setShowAllFindings] = useState(false);
   const [showAllSources, setShowAllSources] = useState(false);
 
@@ -615,19 +615,24 @@ export function AssessmentResultsStep() {
                 <strong className="text-sm">Support Channels Found</strong>
               </div>
               <div className="sources-grid">
-                {support_channels.map((ch) => (
-                  <div key={ch.url} className="card-subtle" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13.5 }}>{ch.label}</div>
-                      <div className="text-muted text-sm">{ch.domain}</div>
+                {support_channels.map((ch) => {
+                  const cleanTitle = formatSourceTitle(ch.label, ch.url, ch.domain);
+                  const cleanDomain = getCleanDomain(ch.url, ch.domain);
+                  const safeUrl = getSafeSourceHref(ch.url);
+                  return (
+                    <div key={ch.url} className="card-subtle" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 600, fontSize: 13.5 }}>{cleanTitle}</div>
+                        <div className="text-muted text-sm">{cleanDomain}</div>
+                      </div>
+                      {safeUrl && (
+                        <a href={safeUrl} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
+                          Visit Support <ExternalLink size={13} aria-hidden="true" />
+                        </a>
+                      )}
                     </div>
-                    {isSafeExternalUrl(ch.url) && (
-                      <a href={ch.url} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
-                        Open <ExternalLink size={13} aria-hidden="true" />
-                      </a>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
@@ -705,62 +710,8 @@ export function AssessmentResultsStep() {
         </div>
 
         {showAllSources && uniqueSources.length > 0 && (
-          <div className="stack-sm fade-in">
-            {uniqueSources.map((src) => {
-              const safeHref = isSafeExternalUrl(src.url) ? src.url : null;
-              const isExpanded = Boolean(expandedSources[src.source_id]);
-              const badgeCls = src.is_demo
-                ? 'badge-warning'
-                : src.is_official && src.verification_status.includes('relevant evidence')
-                  ? 'badge-success'
-                  : 'badge-warning';
-              return (
-                <article key={src.source_id} className="src-row">
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 12, flexWrap: 'wrap' }}>
-                    <div style={{ flex: 1, minWidth: 200 }}>
-                      <div className="inline-actions" style={{ gap: 8, marginBottom: 4 }}>
-                        <span className="source-id">[{src.citation_index}] {src.source_id}</span>
-                        <span className={`badge ${badgeCls}`}>{src.domain}</span>
-                        <span className="text-muted text-sm" style={{ fontWeight: 500 }}>{src.verification_status}</span>
-                      </div>
-                      <h4 style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--text)' }}>{src.title}</h4>
-                    </div>
-
-                    <div className="inline-actions">
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        aria-expanded={isExpanded}
-                        onClick={() => setExpandedSources((prev) => ({ ...prev, [src.source_id]: !prev[src.source_id] }))}
-                      >
-                        {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
-                        <span>{isExpanded ? 'Hide Details' : 'Expand'}</span>
-                      </button>
-                      {safeHref && (
-                        <a href={safeHref} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
-                          <span>Open Source</span>
-                          <ExternalLink size={13} aria-hidden="true" />
-                        </a>
-                      )}
-                    </div>
-                  </div>
-
-                  {!isExpanded && <p className="src-row-preview">{src.summary}</p>}
-
-                  {isExpanded && (
-                    <div className="src-row-details fade-in">
-                      <p className="text-sm" style={{ lineHeight: 1.6, color: 'var(--text)' }}>{src.summary}</p>
-                      {src.source_limitation && (
-                        <p className="text-sm text-muted" style={{ fontStyle: 'italic' }}>{src.source_limitation}</p>
-                      )}
-                      <div className="text-sm text-muted" style={{ wordBreak: 'break-all' }}>
-                        <strong>Publisher:</strong> {src.domain} · {src.region} · Retrieved {src.retrieval_date}
-                      </div>
-                    </div>
-                  )}
-                </article>
-              );
-            })}
+          <div className="fade-in">
+            <CollapsibleSourceList sources={uniqueSources} />
           </div>
         )}
       </section>

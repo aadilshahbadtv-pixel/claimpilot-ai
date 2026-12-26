@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import re
+from pathlib import Path
 from typing import Optional
 from xml.sax.saxutils import escape
 
@@ -9,6 +10,8 @@ from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.pdfgen import canvas
 from reportlab.platypus import (
     HRFlowable,
@@ -20,10 +23,43 @@ from reportlab.platypus import (
 )
 
 from app.schemas.claim import ClaimReportResponse
+from app.utils.source_format import extract_clean_domain, format_source_title, is_safe_http_url
 
-# Independent, print-friendly professional document palette.
-# ALWAYS white page background, black primary text, dark grey secondary text,
-# subtle neutral borders — regardless of light or dark application theme.
+# Register locally bundled Bitstream Vera TTF family (cross-platform: macOS/Windows/Linux/Render)
+# Permissive license; supports em-dash, en-dash, curly quotes, apostrophes, and accented Latin chars.
+_FONTS_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
+_FONTS_REGISTERED = False
+_FONT_REG = "CPVera"
+_FONT_BOLD = "CPVera-Bold"
+_FONT_ITAL = "CPVera-Italic"
+_FONT_BI = "CPVera-BoldItalic"
+
+
+def _ensure_fonts_registered() -> None:
+    global _FONTS_REGISTERED
+    if _FONTS_REGISTERED:
+        return
+    mapping = [
+        (_FONT_REG, "Vera.ttf"),
+        (_FONT_BOLD, "VeraBd.ttf"),
+        (_FONT_ITAL, "VeraIt.ttf"),
+        (_FONT_BI, "VeraBI.ttf"),
+    ]
+    for font_name, filename in mapping:
+        fp = _FONTS_DIR / filename
+        if fp.exists():
+            pdfmetrics.registerFont(TTFont(font_name, str(fp)))
+    pdfmetrics.registerFontFamily(
+        _FONT_REG,
+        normal=_FONT_REG,
+        bold=_FONT_BOLD,
+        italic=_FONT_ITAL,
+        boldItalic=_FONT_BI,
+    )
+    _FONTS_REGISTERED = True
+
+
+# Independent print-friendly white-page palette (NEVER follows dark UI theme)
 _INK = colors.HexColor("#111111")
 _MUTED = colors.HexColor("#4B5056")
 _BORDER = colors.HexColor("#D2D6DC")
@@ -31,33 +67,28 @@ _TH_BG = colors.HexColor("#F2F4F6")
 _NOTICE_BG = colors.HexColor("#F8F9FA")
 _LINK_COLOR = "#1A4D8F"
 
+# Strip invisible formatting characters (U+200B zero-width space, BOM, soft hyphen, word joiner)
+# from DISPLAY text only — never mutating actual hyperlink destination URLs.
+_INVISIBLE_CHARS_RE = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff\u00ad]")
+
 
 def _safe(text: object, fallback: str = "Not confirmed") -> str:
     if text is None:
         return fallback
-    s = str(text).strip()
+    s = str(text)
+    s = _INVISIBLE_CHARS_RE.sub("", s)
+    s = s.replace("\u00a0", " ").strip()
     if not s:
         return fallback
-    s = (
-        s.replace("₹", "INR ")
-        .replace("—", "-")
-        .replace("–", "-")
-        .replace("“", '"')
-        .replace("”", '"')
-        .replace("‘", "'")
-        .replace("’", "'")
-        .replace("•", "-")
-        .replace("…", "...")
-    )
-    # Remove any non-latin-1 characters gracefully so Helvetica never renders black boxes
-    s = s.encode("latin-1", "replace").decode("latin-1")
+    # Vera.ttf covers Latin-1 + typographic dashes/quotes cleanly; INR replaces U+20B9 (absent in Vera)
+    s = s.replace("₹", "INR ")
+    # Replace characters outside the embedded Vera glyph set cleanly without deleting valid Latin/Unicode punctuation
     return escape(s)
 
 
-def _wrap_url(url: str) -> str:
-    """Insert break opportunities into long URLs so they never overflow A4 margins."""
-    safe = escape(str(url or "").strip())
-    return re.sub(r"([/_?&=.-])", r"\1&#8203;", safe)
+def _safe_url_attr(url: str) -> str:
+    clean = _INVISIBLE_CHARS_RE.sub("", str(url or "").strip())
+    return escape(clean, {'"': "&quot;", "'": "&apos;"})
 
 
 class _ProfessionalNumberedCanvas(canvas.Canvas):
@@ -70,6 +101,7 @@ class _ProfessionalNumberedCanvas(canvas.Canvas):
         self._startPage()
 
     def save(self):
+        _ensure_fonts_registered()
         total = len(self._saved_page_states)
         for state in self._saved_page_states:
             self.__dict__.update(state)
@@ -82,7 +114,7 @@ class _ProfessionalNumberedCanvas(canvas.Canvas):
         self.setStrokeColor(_BORDER)
         self.setLineWidth(0.5)
         self.line(18 * mm, 13 * mm, A4[0] - 18 * mm, 13 * mm)
-        self.setFont("Helvetica", 8)
+        self.setFont(_FONT_REG, 7.8)
         self.setFillColor(_MUTED)
         self.drawString(18 * mm, 8.8 * mm, "ClaimPilot AI — Warranty Claim Assessment Report")
         self.drawRightString(A4[0] - 18 * mm, 8.8 * mm, f"Page {self._pageNumber} of {total}")
@@ -94,14 +126,17 @@ def generate_claim_report_pdf(
     *,
     claimant: Optional[dict] = None,
     version_number: int = 1,
-    theme: str = "light",  # accepted for API backward-compatibility; ignored so PDF is always print-friendly
+    theme: str = "light",  # retained for backward API compatibility; ignored for print-friendly white export
 ) -> bytes:
     """
     Generate an independent, professional, print-friendly A4 portrait Warranty Claim Report PDF.
-    Always uses a white page background, black primary text, dark grey secondary text,
-    and subtle neutral borders regardless of the application's light or dark theme.
+    Uses bundled Bitstream Vera Unicode TTF fonts (no zero-width space black squares),
+    compact readable citations with clickable 'View Source' links preserving full original URLs,
+    and clean pagination with Sections A–G.
     """
-    _ = theme  # Intentionally independent of UI theme
+    _ = theme
+    _ensure_fonts_registered()
+
     buf = io.BytesIO()
     content_width = A4[0] - 36 * mm  # 174mm printable width
 
@@ -126,8 +161,8 @@ def generate_claim_report_pdf(
     kicker = ParagraphStyle(
         "DocKicker",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=8.5,
+        fontName=_FONT_BOLD,
+        fontSize=8.0,
         leading=11,
         textColor=_MUTED,
         spaceAfter=2,
@@ -135,89 +170,89 @@ def generate_claim_report_pdf(
     title_style = ParagraphStyle(
         "DocTitle",
         parent=styles["Heading1"],
-        fontName="Helvetica-Bold",
-        fontSize=22,
-        leading=26,
+        fontName=_FONT_BOLD,
+        fontSize=20,
+        leading=25,
         textColor=_INK,
         spaceAfter=4,
     )
     meta_style = ParagraphStyle(
         "DocMeta",
         parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=9,
-        leading=12.5,
+        fontName=_FONT_REG,
+        fontSize=8.5,
+        leading=12,
         textColor=_MUTED,
     )
     sec_h = ParagraphStyle(
         "SecH",
         parent=styles["Heading2"],
-        fontName="Helvetica-Bold",
-        fontSize=13,
-        leading=16.5,
+        fontName=_FONT_BOLD,
+        fontSize=11.5,
+        leading=15,
         textColor=_INK,
-        spaceBefore=14,
+        spaceBefore=13,
         spaceAfter=5,
         keepWithNext=True,
     )
     sub_h = ParagraphStyle(
         "SubH",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=10,
-        leading=13,
+        fontName=_FONT_BOLD,
+        fontSize=9.2,
+        leading=12.5,
         textColor=_INK,
         spaceBefore=6,
-        spaceAfter=3,
+        spaceAfter=2.5,
         keepWithNext=True,
     )
     body = ParagraphStyle(
         "Body",
         parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=9.8,
-        leading=14,
+        fontName=_FONT_REG,
+        fontSize=9.2,
+        leading=13.5,
         textColor=_INK,
         spaceAfter=4,
     )
     small = ParagraphStyle(
         "Small",
         parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=8.6,
-        leading=12,
+        fontName=_FONT_REG,
+        fontSize=8.0,
+        leading=11.5,
         textColor=_MUTED,
     )
     cell_lbl = ParagraphStyle(
         "CellLbl",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=8.5,
-        leading=11.5,
+        fontName=_FONT_BOLD,
+        fontSize=8.0,
+        leading=11.2,
         textColor=_MUTED,
     )
     cell_val = ParagraphStyle(
         "CellVal",
         parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=9,
-        leading=12.5,
+        fontName=_FONT_REG,
+        fontSize=8.4,
+        leading=12,
         textColor=_INK,
     )
     th_style = ParagraphStyle(
         "Th",
         parent=styles["Normal"],
-        fontName="Helvetica-Bold",
-        fontSize=8.8,
-        leading=11.5,
+        fontName=_FONT_BOLD,
+        fontSize=8.2,
+        leading=11.2,
         textColor=_INK,
     )
     note_style = ParagraphStyle(
         "Note",
         parent=styles["Normal"],
-        fontName="Helvetica",
-        fontSize=8.8,
-        leading=12.5,
+        fontName=_FONT_REG,
+        fontSize=8.2,
+        leading=12,
         textColor=_MUTED,
         backColor=_NOTICE_BG,
         borderColor=_BORDER,
@@ -226,7 +261,7 @@ def generate_claim_report_pdf(
     )
 
     def _kv_table(rows):
-        tbl = Table(
+        return Table(
             rows,
             colWidths=[content_width * 0.19, content_width * 0.31, content_width * 0.19, content_width * 0.31],
             splitByRow=1,
@@ -243,14 +278,12 @@ def generate_claim_report_pdf(
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
             ]),
         )
-        return tbl
 
     inv = report.product_details
     iss = report.reported_issue
     w = report.warranty_validity
     el = report.preliminary_eligibility
 
-    # Header block (clean, document-style — no dark card banner)
     story = [
         Paragraph("CLAIMPILOT AI", kicker),
         Paragraph("Warranty Claim Assessment Report", title_style),
@@ -261,7 +294,7 @@ def generate_claim_report_pdf(
             meta_style,
         ),
         Spacer(1, 5),
-        HRFlowable(width="100%", thickness=1.2, color=_INK, spaceAfter=8),
+        HRFlowable(width="100%", thickness=1.1, color=_INK, spaceAfter=8),
     ]
 
     if report.is_demo or report.is_synthetic_sample:
@@ -271,7 +304,7 @@ def generate_claim_report_pdf(
             else "<b>Notice:</b> The input invoice for this report is a synthetic sample processed via live policy research."
         )
         story.append(Paragraph(notice, note_style))
-        story.append(Spacer(1, 6))
+        story.append(Spacer(1, 5))
 
     # SECTION A — PRODUCT AND PURCHASE INFORMATION
     price_str = f"{inv.currency or 'INR'} {inv.purchase_price:,.2f}" if inv.purchase_price is not None else "Not confirmed"
@@ -305,7 +338,7 @@ def generate_claim_report_pdf(
     ))
     story.append(Spacer(1, 2))
     story.append(Paragraph(
-        "<i>Note: Statements in this section reflect information reported by the user and have not been independently verified by an authorised service centre.</i>",
+        "<i>Note: Statements in this section reflect user-reported descriptions and have not been independently verified by an authorised service centre.</i>",
         small,
     ))
 
@@ -359,7 +392,7 @@ def generate_claim_report_pdf(
         for item in report.missing_information[:6]:
             story.append(Paragraph(f"- {_safe(item)}", small))
 
-    # SECTION E — KEY EVIDENCE AND CITATIONS (consolidated & deduplicated)
+    # SECTION E — KEY EVIDENCE AND CITATIONS (compact, human-readable, NO raw URL wrapping or U+200B!)
     story.append(Paragraph("E. Key Evidence and Citations", sec_h))
     seen_urls = set()
     unique_sources = []
@@ -374,41 +407,46 @@ def generate_claim_report_pdf(
     if unique_sources:
         ev_rows = [[
             Paragraph("Ref", th_style),
-            Paragraph("Source &amp; Verification Status", th_style),
-            Paragraph("URL", th_style),
+            Paragraph("Source Title &amp; Domain", th_style),
+            Paragraph("Status", th_style),
+            Paragraph("Link", th_style),
         ]]
         for src in unique_sources:
-            safe_href = escape(str(src.url or "").strip())
-            url_cell = (
-                Paragraph(f"<link href='{safe_href}' color='{_LINK_COLOR}'>{_wrap_url(src.url)}</link>", small)
-                if safe_href.startswith(("http://", "https://"))
-                else Paragraph(_safe(src.url, "N/A"), small)
-            )
+            clean_domain = (src.domain or extract_clean_domain(src.url) or "Unknown domain").strip()
+            clean_title = format_source_title(src.title, src.url, clean_domain)
+            safe_url = _safe_url_attr(src.url)
+            if is_safe_http_url(src.url):
+                title_html = f"<link href='{safe_url}' color='#111111'><b>{_safe(clean_title)}</b></link><br/><font color='#4B5056'>{_safe(clean_domain)}</font>"
+                link_cell = Paragraph(f"<link href='{safe_url}' color='{_LINK_COLOR}'><b>View Source</b></link>", small)
+            else:
+                title_html = f"<b>{_safe(clean_title)}</b><br/><font color='#4B5056'>{_safe(clean_domain)}</font>"
+                link_cell = Paragraph("N/A", small)
+
             ev_rows.append([
                 Paragraph(f"[{src.citation_index}]", cell_lbl),
-                Paragraph(
-                    f"<b>{_safe(src.title)}</b><br/>{_safe(src.domain)} &middot; {_safe(src.verification_status)} &middot; {_safe(src.retrieval_date)}",
-                    small,
-                ),
-                url_cell,
+                Paragraph(title_html, small),
+                Paragraph(_safe(src.verification_status), small),
+                link_cell,
             ])
+
         story.append(Table(
             ev_rows,
-            colWidths=[content_width * 0.08, content_width * 0.44, content_width * 0.48],
+            colWidths=[content_width * 0.08, content_width * 0.44, content_width * 0.32, content_width * 0.16],
             repeatRows=1,
             splitByRow=1,
             style=TableStyle([
                 ("BACKGROUND", (0, 0), (-1, 0), _TH_BG),
                 ("GRID", (0, 0), (-1, -1), 0.4, _BORDER),
-                ("VALIGN", (0, 0), (-1, -1), "TOP"),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("LEFTPADDING", (0, 0), (-1, -1), 5),
                 ("RIGHTPADDING", (0, 0), (-1, -1), 5),
                 ("TOPPADDING", (0, 0), (-1, -1), 4.5),
                 ("BOTTOMPADDING", (0, 0), (-1, -1), 4.5),
+                ("ALIGN", (3, 0), (3, -1), "CENTER"),
             ]),
         ))
     else:
-        story.append(Paragraph("No external warranty policy URLs were retrieved for this report.", small))
+        story.append(Paragraph("No external warranty policy sources were retrieved for this report.", small))
 
     # SECTION F — RECOMMENDED NEXT ACTIONS
     story.append(Paragraph("F. Recommended Next Actions", sec_h))

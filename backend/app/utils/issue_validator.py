@@ -4,6 +4,7 @@ import re
 from typing import List, Literal, Optional, Tuple
 
 from app.schemas.claim import AssessmentResponse, IssueValidationResult
+from app.utils.product_context import detect_product_context
 
 IssueClassification = Literal[
     "clear_sufficient",
@@ -90,66 +91,8 @@ def _looks_like_gibberish_token(tok: str) -> bool:
 
 
 def _product_domain_prompts(product_name: str, category: str) -> Tuple[List[str], List[str]]:
-    text = f"{product_name} {category}".lower()
-    if any(k in text for k in ("phone", "smartphone", "mobile", "iphone", "galaxy", "pixel", "oneplus", "redmi")):
-        return (
-            [
-                "Does the phone power on and charge normally?",
-                "Is the issue with the display/touch, battery, audio, camera, or connectivity?",
-                "When did the problem begin, and did any drop or liquid contact occur?",
-            ],
-            [
-                "Phone screen stopped responding to touch after a normal restart.",
-                "Battery drains from 100% to 20% within 2 hours of light use.",
-            ],
-        )
-    if any(k in text for k in ("laptop", "notebook", "macbook", "desktop", "pc", "monitor", "tablet", "ipad")):
-        return (
-            [
-                "Does the device turn on or show any display/indicator lights?",
-                "Is charging, keyboard/trackpad, screen, or overheating affected?",
-                "When did the problem begin, and is there any physical or liquid damage?",
-            ],
-            [
-                "Laptop powers on but the screen remains completely black.",
-                "Battery stops charging past 40% even with the original adapter connected.",
-            ],
-        )
-    if any(k in text for k in ("fridge", "refrigerator", "ac", "air conditioner", "wash", "microwave", "appliance", "tv")):
-        return (
-            [
-                "Does the appliance power on and show any error code on its display?",
-                "Which function is affected (cooling, heating, spinning, display, or noise/leak)?",
-                "When did the problem start, and has it been repaired previously?",
-            ],
-            [
-                "Washing machine shows error E4 and does not complete the spin cycle.",
-                "Air conditioner runs continuously but no longer cools the room.",
-            ],
-        )
-    if any(k in text for k in ("earbud", "headphone", "speaker", "audio", "airpod", "buds", "soundbar")):
-        return (
-            [
-                "Is one side or both sides affected?",
-                "Is the issue with sound output, Bluetooth pairing, charging case, or battery life?",
-                "When did the issue begin, and was there any moisture or drop?",
-            ],
-            [
-                "Left earbud no longer charges inside the case or pairs over Bluetooth.",
-                "Speaker produces crackling distortion at normal volume levels.",
-            ],
-        )
-    return (
-        [
-            "What exact symptom occurs when you try to use the product?",
-            "Does it power on or display any error lights/messages?",
-            "When did the problem start, and is there any accidental or liquid damage?",
-        ],
-        [
-            "Display stopped responding to touch two days ago during normal use.",
-            "Device shuts off unexpectedly after 10 minutes of use.",
-        ],
-    )
+    ctx = detect_product_context(product_name, category)
+    return ctx.clarification_questions, ctx.examples
 
 
 def _fuzzy_has_symptom(tokens: List[str]) -> bool:
