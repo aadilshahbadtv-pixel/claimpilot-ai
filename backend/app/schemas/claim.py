@@ -299,12 +299,35 @@ class ClaimReportResponse(BaseModel):
     is_synthetic_sample: bool = False
 
 
+class IssueValidationResult(BaseModel):
+    classification: Literal[
+        "clear_sufficient",
+        "incomplete_details",
+        "ambiguous",
+        "irrelevant",
+        "meaningless",
+        "empty",
+    ]
+    normalized_description: str = ""
+    clarification_required: bool = False
+    is_meaningful: bool = True
+    cautious_draft_allowed: bool = True
+    clarification_message: Optional[str] = None
+    clarification_questions: List[str] = Field(default_factory=list)
+    examples: List[str] = Field(default_factory=list)
+    verified_facts: List[str] = Field(default_factory=list)
+    user_reported_facts: List[str] = Field(default_factory=list)
+    unsupported_information: List[str] = Field(default_factory=list)
+
+
 class ClaimEmailRequest(BaseModel):
     purpose: EmailPurpose = "warranty_claim"
     recipient: Optional[str] = Field(default=None, max_length=254)
     rejection_context: Optional[str] = Field(default=None, max_length=2000)
+    issue_override: Optional[str] = Field(default=None, max_length=2000)
+    allow_cautious_draft: bool = False
 
-    @field_validator("recipient", "rejection_context", mode="before")
+    @field_validator("recipient", "rejection_context", "issue_override", mode="before")
     @classmethod
     def clean_recipient(cls, value: object) -> Optional[str]:
         if value is None:
@@ -321,6 +344,9 @@ class ClaimEmailResponse(BaseModel):
     body: str
     warnings: List[str] = Field(default_factory=list)
     is_demo: bool = False
+    clarification_required: bool = False
+    is_cautious_draft: bool = False
+    issue_validation: Optional[IssueValidationResult] = None
 
 
 class ChecklistToggleRequest(BaseModel):

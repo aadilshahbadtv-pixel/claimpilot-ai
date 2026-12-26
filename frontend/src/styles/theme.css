@@ -367,8 +367,8 @@
   --agent-note-bg: rgba(21, 128, 61, 0.14);
   --agent-note-border: rgba(94, 229, 174, 0.32);
   --agent-note-text: #eff6f2;
-  --report-surface: #ffffff;
-  --report-ink: #161815;
-  --report-muted: #52635f;
-  --report-border: #dce5e3;
+  --report-surface: var(--surface);
+  --report-ink: var(--text);
+  --report-muted: var(--text-secondary);
+  --report-border: var(--border);
 }

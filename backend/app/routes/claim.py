@@ -353,6 +353,8 @@ def generate_claim_email(
         assessment=record.assessment,
         purpose=payload.purpose,
         recipient=payload.recipient,
+        issue_override=payload.issue_override,
+        allow_cautious_draft=payload.allow_cautious_draft,
     )
 
 

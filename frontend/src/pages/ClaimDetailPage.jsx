@@ -59,6 +59,10 @@ export function ClaimDetailPage() {
   const [rejText, setRejText] = useState('');
   const [emailPurpose, setEmailPurpose] = useState('warranty_claim');
   const [emailRecipient, setEmailRecipient] = useState('');
+  const [emailIssueOverride, setEmailIssueOverride] = useState('');
+  const [emailClarification, setEmailClarification] = useState(null);
+  const [emailBusy, setEmailBusy] = useState(false);
+  const emailInFlightRef = useRef(false);
   const pollRef = useRef(null);
 
   const stopPoll = () => {
@@ -82,6 +86,7 @@ export function ClaimDetailPage() {
         modifications: data.modifications || 'unknown',
         extended_warranty_provider: data.extended_warranty_provider || '',
       });
+      setEmailIssueOverride(data.issue_description || '');
     } catch (err) {
       setError(err.message);
     } finally {
@@ -143,13 +148,30 @@ export function ClaimDetailPage() {
     setClaim(updated);
   };
 
-  const handleGenerateEmail = async () => {
+  const handleGenerateEmail = async ({ allowCautiousDraft = false, issueOverride = null } = {}) => {
+    if (emailInFlightRef.current) return;
+    emailInFlightRef.current = true;
+    setEmailBusy(true);
     setError(null);
+    setMailtoNotice('');
     try {
-      await api.generatePersistentEmail(claimId, { purpose: emailPurpose, recipient: emailRecipient || null });
-      await load();
+      const res = await api.generatePersistentEmail(claimId, {
+        purpose: emailPurpose,
+        recipient: emailRecipient || null,
+        issue_override: issueOverride !== null ? issueOverride : (emailIssueOverride.trim() || null),
+        allow_cautious_draft: Boolean(allowCautiousDraft),
+      });
+      if (res?.clarification_required) {
+        setEmailClarification(res.issue_validation);
+      } else {
+        setEmailClarification(null);
+        await load();
+      }
     } catch (err) {
       setError(err.message);
+    } finally {
+      emailInFlightRef.current = false;
+      setEmailBusy(false);
     }
   };
 
@@ -355,8 +377,31 @@ export function ClaimDetailPage() {
             <label className="field"><span className="field-label">Email type</span><select className="select" value={emailPurpose} onChange={(e) => setEmailPurpose(e.target.value)}><option value="warranty_claim">Initial Warranty Claim</option><option value="warranty_clarification">Terms Clarification</option><option value="inspection_request">Inspection Request</option><option value="rejection_followup">Rejection Follow-Up</option></select></label>
             <label className="field"><span className="field-label">Recipient email (optional)</span><input type="email" className="input" value={emailRecipient} onChange={(e) => setEmailRecipient(e.target.value)} /></label>
           </div>
-          <button type="button" className="btn btn-dark btn-sm" style={{ alignSelf: 'flex-start' }} onClick={handleGenerateEmail} disabled={!assess}>
-            <Mail size={14} /> {emailDraft ? 'Regenerate Draft' : 'Generate Email Draft'}
+          <label className="field">
+            <span className="field-label">Reported issue description (editable)</span>
+            <textarea className="textarea" rows={3} value={emailIssueOverride} onChange={(e) => setEmailIssueOverride(e.target.value)} placeholder="Describe what happens when you use the product..." />
+          </label>
+          {emailClarification && (
+            <div className="card-subtle stack-sm" style={{ borderColor: 'var(--warning-border)', background: 'var(--warning-bg)' }} role="status">
+              <strong className="text-sm" style={{ color: 'var(--warning-text)' }}>Clarification needed before drafting a claim email</strong>
+              <p className="text-sm">{emailClarification.clarification_message}</p>
+              {emailClarification.clarification_questions?.length > 0 && (
+                <ul className="text-sm" style={{ paddingLeft: 18 }}>
+                  {emailClarification.clarification_questions.map((q, idx) => <li key={idx}>{q}</li>)}
+                </ul>
+              )}
+              <div className="inline-actions">
+                <button type="button" className="btn btn-primary btn-sm" disabled={emailBusy} onClick={() => handleGenerateEmail({ issueOverride: emailIssueOverride })}>
+                  Update Issue &amp; Generate Email
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" disabled={emailBusy} onClick={() => handleGenerateEmail({ allowCautiousDraft: true, issueOverride: emailIssueOverride })}>
+                  Continue with Cautious Draft
+                </button>
+              </div>
+            </div>
+          )}
+          <button type="button" className="btn btn-dark btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => handleGenerateEmail()} disabled={!assess || emailBusy}>
+            <Mail size={14} /> {emailBusy ? 'Generating...' : emailDraft ? 'Regenerate Draft' : 'Generate Email Draft'}
           </button>
           {emailDraft && (
             <div className="stack-sm">

@@ -7,9 +7,44 @@ const API_BASE_URL =
     : RAW_BASE;
 
 let _csrfToken = null;
+let _unauthorizedHandler = null;
+let _authEpoch = 0;
+const _pendingAuthControllers = new Set();
+
+const AUTH_ENTRY_PATHS = new Set([
+  '/api/auth/login',
+  '/api/auth/register',
+  '/api/auth/logout',
+  '/api/auth/me',
+]);
+
+export function getCsrfToken() {
+  return _csrfToken;
+}
 
 export function setCsrfToken(token) {
   _csrfToken = token || null;
+}
+
+export function setUnauthorizedHandler(handler) {
+  _unauthorizedHandler = typeof handler === 'function' ? handler : null;
+}
+
+export function bumpAuthEpoch() {
+  _authEpoch += 1;
+  _pendingAuthControllers.forEach((ctrl) => {
+    try {
+      ctrl.abort();
+    } catch {
+      // ignore
+    }
+  });
+  _pendingAuthControllers.clear();
+  return _authEpoch;
+}
+
+export function getAuthEpoch() {
+  return _authEpoch;
 }
 
 export class ApiError extends Error {
@@ -23,13 +58,20 @@ export class ApiError extends Error {
   }
 }
 
-async function request(path, { method = 'GET', body = null, timeoutMs = 60000, isFormData = false } = {}) {
+async function request(path, { method = 'GET', body = null, timeoutMs = 60000, isFormData = false, skipAuthRedirect = false, extraHeaders = null } = {}) {
   const controller = new AbortController();
   const timeoutId = window.setTimeout(() => controller.abort(), timeoutMs);
+  const reqEpoch = _authEpoch;
+  const isHealthCheck = path.startsWith('/api/health');
+  const isAuthEntry = AUTH_ENTRY_PATHS.has(path.split('?')[0]);
+  const isProtectedTrackable = !isHealthCheck && !isAuthEntry && !path.startsWith('/api/invoice/') && !path.startsWith('/api/claim/');
+  if (isProtectedTrackable) {
+    _pendingAuthControllers.add(controller);
+  }
 
-  const headers = { Accept: 'application/json' };
+  const headers = { Accept: 'application/json', ...(extraHeaders || {}) };
   const upperMethod = method.toUpperCase();
-  if (_csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(upperMethod)) {
+  if (!headers['X-CSRF-Token'] && _csrfToken && !['GET', 'HEAD', 'OPTIONS'].includes(upperMethod)) {
     headers['X-CSRF-Token'] = _csrfToken;
   }
 
@@ -64,6 +106,9 @@ async function request(path, { method = 'GET', body = null, timeoutMs = 60000, i
       const code = errObj?.code || `HTTP_${response.status}`;
       const retryable = Boolean(errObj?.retryable ?? [429, 502, 503, 504].includes(response.status));
       const requestId = errObj?.request_id || response.headers.get('X-Request-ID') || null;
+      if (response.status === 401 && !isAuthEntry && !skipAuthRedirect && reqEpoch === _authEpoch && _unauthorizedHandler) {
+        _unauthorizedHandler();
+      }
       throw new ApiError(message, { status: response.status, code, retryable, requestId });
     }
 
@@ -71,6 +116,9 @@ async function request(path, { method = 'GET', body = null, timeoutMs = 60000, i
   } catch (err) {
     if (err instanceof ApiError) throw err;
     if (err && err.name === 'AbortError') {
+      if (reqEpoch !== _authEpoch) {
+        throw new ApiError('Session ended.', { status: 401, code: 'SESSION_ENDED' });
+      }
       throw new ApiError('The request timed out while waiting for the server. Please retry.', {
         status: 0,
         code: 'TIMEOUT',
@@ -83,6 +131,7 @@ async function request(path, { method = 'GET', body = null, timeoutMs = 60000, i
     });
   } finally {
     window.clearTimeout(timeoutId);
+    _pendingAuthControllers.delete(controller);
   }
 }
 
@@ -95,7 +144,12 @@ export const api = {
   // Auth
   register: (payload) => request('/api/auth/register', { method: 'POST', body: payload }),
   login: (payload) => request('/api/auth/login', { method: 'POST', body: payload }),
-  logout: () => request('/api/auth/logout', { method: 'POST' }),
+  logout: (csrfOverride = null) =>
+    request('/api/auth/logout', {
+      method: 'POST',
+      skipAuthRedirect: true,
+      extraHeaders: csrfOverride ? { 'X-CSRF-Token': csrfOverride } : null,
+    }),
   getMe: () => request('/api/auth/me', { timeoutMs: 10000 }),
   updateProfile: (payload) => request('/api/auth/profile', { method: 'PATCH', body: payload }),
   exportData: () => request('/api/auth/export'),
@@ -196,10 +250,16 @@ export const api = {
   getReportPdfUrl: (claimId, theme = 'light') =>
     `${API_BASE_URL}/api/claim/${encodeURIComponent(claimId)}/report.pdf?theme=${encodeURIComponent(theme)}`,
   getWarrantyIcsUrl: (claimId) => `${API_BASE_URL}/api/claim/${encodeURIComponent(claimId)}/warranty.ics`,
-  generateEmail: (claimId, { purpose, recipient, rejectionContext = null }) =>
+  generateEmail: (claimId, { purpose, recipient, rejectionContext = null, issueOverride = null, allowCautiousDraft = false }) =>
     request(`/api/claim/${encodeURIComponent(claimId)}/email`, {
       method: 'POST',
-      body: { purpose, recipient: recipient || null, rejection_context: rejectionContext || null },
+      body: {
+        purpose,
+        recipient: recipient || null,
+        rejection_context: rejectionContext || null,
+        issue_override: issueOverride || null,
+        allow_cautious_draft: Boolean(allowCautiousDraft),
+      },
     }),
   analyzeRejection: (claimId, { rejectionReason, manufacturerResponseDate = null }) =>
     request(`/api/claim/${encodeURIComponent(claimId)}/rejection-assist`, {

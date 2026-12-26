@@ -158,8 +158,8 @@ def test_generate_pdf_light_and_dark_themes():
     assert dark_pdf.startswith(b"%PDF-")
     assert len(light_pdf) > 2000
     assert len(dark_pdf) > 2000
-    # Light and dark theme outputs should differ in rendered color streams
-    assert light_pdf != dark_pdf
+    # Independent professional PDF export ALWAYS uses the same white-page document styling
+    assert b"0.043137 0.070588 0.062745 rg" not in dark_pdf  # no #0B1210 dark background fill
 
 
 def test_retry_transient_succeeds_and_exhausts_at_max():

@@ -9,7 +9,7 @@ import { useDocumentMeta } from '../hooks/useDocumentMeta';
 
 export function LoginPage() {
   useDocumentMeta({ title: 'Sign in', description: 'Sign in to ClaimPilot AI.', noindex: true });
-  const { login } = useAuth();
+  const { login, sessionMessage, clearSessionMessage } = useAuth();
   const { resolved } = useTheme();
   const navigate = useNavigate();
 
@@ -23,6 +23,7 @@ export function LoginPage() {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError(null);
+    clearSessionMessage();
     setSubmitting(true);
     try {
       await login({ email: email.trim(), password, remember_me: rememberMe });
@@ -51,6 +52,13 @@ export function LoginPage() {
             <p className="text-muted text-sm mt-2">Sign in to your ClaimPilot workspace.</p>
           </div>
         </div>
+
+        {sessionMessage && !error && (
+          <div className="alert alert-warning" role="status">
+            <AlertCircle size={17} className="alert-icon" aria-hidden="true" />
+            <div className="alert-content">{sessionMessage}</div>
+          </div>
+        )}
 
         {error && (
           <div className="alert alert-error" role="alert">

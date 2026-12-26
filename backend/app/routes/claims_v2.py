@@ -645,22 +645,29 @@ def generate_persistent_claim_email(
         raise AppError(409, "ASSESSMENT_REQUIRED", "Complete the investigation before generating an email draft.")
 
     assessment = AssessmentResponse.model_validate_json(claim.assessment_snapshot_json)
-    draft = email_service.generate_email(assessment, payload.purpose, payload.recipient)
+    draft = email_service.generate_email(
+        assessment,
+        payload.purpose,
+        payload.recipient,
+        issue_override=payload.issue_override,
+        allow_cautious_draft=payload.allow_cautious_draft,
+    )
     result = draft.model_dump()
-    claim.email_draft_json = json.dumps(result)
-    if claim.claim_status == "assessment_completed":
-        prev = claim.claim_status
-        claim.claim_status = "claim_package_prepared"
-        db.add(
-            ClaimHistoryEvent(
-                claim_id=claim.id,
-                previous_status=prev,
-                new_status="claim_package_prepared",
-                update_source="system",
-                note="Claim email draft prepared for user review.",
+    if not draft.clarification_required:
+        claim.email_draft_json = json.dumps(result)
+        if claim.claim_status == "assessment_completed":
+            prev = claim.claim_status
+            claim.claim_status = "claim_package_prepared"
+            db.add(
+                ClaimHistoryEvent(
+                    claim_id=claim.id,
+                    previous_status=prev,
+                    new_status="claim_package_prepared",
+                    update_source="system",
+                    note="Claim email draft prepared for user review.",
+                )
             )
-        )
-    db.commit()
+        db.commit()
     return result
 
 

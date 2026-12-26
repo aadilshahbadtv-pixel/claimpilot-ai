@@ -228,14 +228,21 @@ export function AddProductPage() {
   };
 
   return (
-    <div className="stack-md fade-in" style={{ maxWidth: 880 }}>
+    <div
+      className="stack-md fade-in"
+      style={{
+        width: '100%',
+        maxWidth: 820,
+        marginInline: 'auto',
+      }}
+    >
       <div>
         <h2 style={{ fontSize: 'var(--text-page)', fontWeight: 700 }}>Add a Product</h2>
         <p className="text-muted text-sm">Upload your invoice for automatic extraction (recommended), or enter details manually below.</p>
       </div>
 
       {/* PRIMARY CARD — Upload Invoice */}
-      <section className="card stack-md">
+      <section className="card stack-md" style={{ width: '100%' }}>
         <div>
           <span className="badge badge-dark" style={{ marginBottom: 8 }}>Recommended</span>
           <h3 className="card-title" style={{ fontSize: '1.15rem' }}>Upload purchase invoice</h3>
@@ -315,7 +322,7 @@ export function AddProductPage() {
       )}
 
       {/* SECONDARY CARD — Collapsed Manual Product Entry */}
-      <section className={`ev-accordion ${manualOpen ? 'open' : ''}`}>
+      <section className={`ev-accordion ${manualOpen ? 'open' : ''}`} style={{ width: '100%' }}>
         <button
           type="button"
           className="ev-accordion-trigger"

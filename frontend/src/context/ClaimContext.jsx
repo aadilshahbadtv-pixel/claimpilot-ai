@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
+import { subscribeAuthEvents } from '../utils/authSync';
 
 const ClaimContext = createContext(null);
 
@@ -115,6 +116,10 @@ export function ClaimProvider({ children }) {
     body: '',
     warnings: [],
     generated: false,
+    clarification_required: false,
+    is_cautious_draft: false,
+    issue_validation: null,
+    based_on_key: null,
   });
 
   const [loading, setLoading] = useState({
@@ -130,6 +135,7 @@ export function ClaimProvider({ children }) {
   const requestSeqRef = useRef(0);
   const pollTimerRef = useRef(null);
   const assessInFlightRef = useRef(false);
+  const emailInFlightRef = useRef(false);
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current) {
@@ -164,6 +170,7 @@ export function ClaimProvider({ children }) {
 
   const clearDownstreamResults = useCallback(() => {
     stopPolling();
+    emailInFlightRef.current = false;
     setAgentStatus(null);
     setAssessment(null);
     setReport(null);
@@ -175,8 +182,35 @@ export function ClaimProvider({ children }) {
       body: '',
       warnings: [],
       generated: false,
+      clarification_required: false,
+      is_cautious_draft: false,
+      issue_validation: null,
+      based_on_key: null,
     });
   }, [stopPolling]);
+
+  // Clear stale claim state if another tab logs out or session expires (never impacts Guest Demo on /guest)
+  useEffect(() => {
+    return subscribeAuthEvents((ev) => {
+      if (typeof window !== 'undefined' && window.location.pathname === '/guest') return;
+      if (ev.type === 'logout' || ev.type === 'session_expired') {
+        requestSeqRef.current += 1;
+        assessInFlightRef.current = false;
+        emailInFlightRef.current = false;
+        clearDownstreamResults();
+        setClaimId(null);
+        setUploadedFile(null);
+        setExtractionMeta(null);
+        setExtractedSnapshot({ ...EMPTY_INVOICE });
+        setCorrectedInvoice({ ...EMPTY_INVOICE });
+        setUserModifiedFields([]);
+        setIssueDescription('');
+        setIssueDetails({ ...EMPTY_ISSUE_DETAILS });
+        setError(null);
+        setStep(1);
+      }
+    });
+  }, [clearDownstreamResults]);
 
   const updateInvoiceField = useCallback(
     (field, value) => {
@@ -500,21 +534,34 @@ export function ClaimProvider({ children }) {
   }, [claimId, assessment, report]);
 
   const generateEmailDraft = useCallback(
-    async ({ purpose, recipient, rejectionContext = null }) => {
+    async ({ purpose, recipient, rejectionContext = null, issueOverride = null, allowCautiousDraft = false }) => {
       if (!claimId || !assessment) return null;
+      if (emailInFlightRef.current) return null;
+      emailInFlightRef.current = true;
       const seq = ++requestSeqRef.current;
+      const basedOnKey = `${assessment.claim_reference}|${assessment.assessment_date}|${issueOverride ?? assessment.issue?.description ?? ''}|${purpose}`;
       setError(null);
       setLoading((prev) => ({ ...prev, email: true }));
       try {
-        const data = await api.generateEmail(claimId, { purpose, recipient, rejectionContext });
+        const data = await api.generateEmail(claimId, {
+          purpose,
+          recipient,
+          rejectionContext,
+          issueOverride,
+          allowCautiousDraft,
+        });
         if (seq !== requestSeqRef.current) return null;
         setEmailDraft({
           purpose: data.purpose,
           recipient: data.recipient ?? recipient ?? '',
-          subject: data.subject,
-          body: data.body,
+          subject: data.subject || '',
+          body: data.body || '',
           warnings: data.warnings || [],
-          generated: true,
+          generated: !data.clarification_required && Boolean(data.body),
+          clarification_required: Boolean(data.clarification_required),
+          is_cautious_draft: Boolean(data.is_cautious_draft),
+          issue_validation: data.issue_validation || null,
+          based_on_key: basedOnKey,
         });
         return data;
       } catch (err) {
@@ -522,6 +569,7 @@ export function ClaimProvider({ children }) {
         setError({ scope: 'email', message: err.message, code: err.code });
         return null;
       } finally {
+        emailInFlightRef.current = false;
         if (seq === requestSeqRef.current) {
           setLoading((prev) => ({ ...prev, email: false }));
         }

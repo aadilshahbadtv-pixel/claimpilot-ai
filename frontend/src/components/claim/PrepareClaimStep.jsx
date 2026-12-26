@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   FileText,
   Mail,
@@ -7,6 +7,7 @@ import {
   Printer,
   RotateCw,
   ArrowLeft,
+  ArrowRight,
   AlertCircle,
   Loader2,
   AlertTriangle,
@@ -15,7 +16,6 @@ import {
   ShieldQuestion,
 } from 'lucide-react';
 import { useClaim } from '../../context/ClaimContext';
-import { useTheme } from '../../context/ThemeContext';
 import { api } from '../../services/api';
 import { buildGmailComposeUrl, buildMailtoLaunch, downloadEmlDraft } from '../../utils/emailUtils';
 import { copyToClipboard, formatReportAsText, isSafeExternalUrl } from '../../utils/formatters';
@@ -26,6 +26,8 @@ const EMAIL_PURPOSES = [
   { value: 'inspection_request', label: 'Authorised Inspection Request' },
   { value: 'rejection_followup', label: 'Rejection Clarification Follow-Up' },
 ];
+
+const TAB_IDS = ['report', 'email', 'rejection'];
 
 export function PrepareClaimStep() {
   const {
@@ -41,19 +43,39 @@ export function PrepareClaimStep() {
     error,
     setStep,
   } = useClaim();
-  const { resolved } = useTheme();
 
   const [activeTab, setActiveTab] = useState('report'); // report | email | rejection
   const [copiedKey, setCopiedKey] = useState(null);
   const [mailtoNotice, setMailtoNotice] = useState('');
+  const [issueOverrideText, setIssueOverrideText] = useState('');
   const [rejectionText, setRejectionText] = useState('');
   const [rejectionDate, setRejectionDate] = useState('');
+  const emailSectionRef = useRef(null);
 
   useEffect(() => {
     if (assessment && !report && !loading.report) {
       fetchReport();
     }
   }, [assessment, report, loading.report, fetchReport]);
+
+  useEffect(() => {
+    if (assessment?.issue?.description && !issueOverrideText) {
+      setIssueOverrideText(assessment.issue.description);
+    }
+  }, [assessment?.issue?.description, issueOverrideText]);
+
+  const currentIssueForKey = issueOverrideText.trim() || assessment?.issue?.description || '';
+  const currentDraftKey = assessment
+    ? `${assessment.claim_reference}|${assessment.assessment_date}|${currentIssueForKey}|${emailDraft.purpose}`
+    : null;
+  const isDraftValidForCurrentClaim =
+    Boolean(emailDraft.generated) &&
+    Boolean(emailDraft.based_on_key) &&
+    emailDraft.based_on_key === currentDraftKey;
+  const isDraftOutdated =
+    Boolean(emailDraft.generated) &&
+    Boolean(emailDraft.based_on_key) &&
+    emailDraft.based_on_key !== currentDraftKey;
 
   const handleCopy = async (key, text) => {
     try {
@@ -65,11 +87,34 @@ export function PrepareClaimStep() {
     }
   };
 
-  const handleGenerateEmail = async () => {
+  const handleGenerateEmail = async ({ allowCautiousDraft = false, issueOverride = null } = {}) => {
+    if (loading.email) return;
+    setMailtoNotice('');
     await generateEmailDraft({
       purpose: emailDraft.purpose,
       recipient: emailDraft.recipient,
+      issueOverride: issueOverride !== null ? issueOverride : (issueOverrideText.trim() || null),
+      allowCautiousDraft,
     });
+  };
+
+  const handleReportCtaClick = async () => {
+    setActiveTab('email');
+    window.setTimeout(() => {
+      emailSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 60);
+    if (isDraftValidForCurrentClaim || loading.email) return;
+    await handleGenerateEmail();
+  };
+
+  const handleTabKeyDown = (e, idx) => {
+    if (e.key === 'ArrowRight') {
+      e.preventDefault();
+      setActiveTab(TAB_IDS[(idx + 1) % TAB_IDS.length]);
+    } else if (e.key === 'ArrowLeft') {
+      e.preventDefault();
+      setActiveTab(TAB_IDS[(idx - 1 + TAB_IDS.length) % TAB_IDS.length]);
+    }
   };
 
   const handleRejectionSubmit = async (e) => {
@@ -94,16 +139,22 @@ export function PrepareClaimStep() {
     );
   }
 
+  const validation = emailDraft.issue_validation;
+
   return (
     <div className="stack-md">
+      {/* Horizontal Navigation Tabs (preserved per requirement) */}
       <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div className="tabs" role="tablist" aria-label="Claim document sections">
           <button
             type="button"
             role="tab"
+            id="tab-report"
             aria-selected={activeTab === 'report'}
+            aria-controls="panel-report"
             className={`tab-btn ${activeTab === 'report' ? 'active' : ''}`}
             onClick={() => setActiveTab('report')}
+            onKeyDown={(e) => handleTabKeyDown(e, 0)}
           >
             <FileText size={14} style={{ marginRight: 6, verticalAlign: -2 }} aria-hidden="true" />
             Claim Report
@@ -111,9 +162,12 @@ export function PrepareClaimStep() {
           <button
             type="button"
             role="tab"
+            id="tab-email"
             aria-selected={activeTab === 'email'}
+            aria-controls="panel-email"
             className={`tab-btn ${activeTab === 'email' ? 'active' : ''}`}
             onClick={() => setActiveTab('email')}
+            onKeyDown={(e) => handleTabKeyDown(e, 1)}
           >
             <Mail size={14} style={{ marginRight: 6, verticalAlign: -2 }} aria-hidden="true" />
             Email Draft
@@ -121,9 +175,12 @@ export function PrepareClaimStep() {
           <button
             type="button"
             role="tab"
+            id="tab-rejection"
             aria-selected={activeTab === 'rejection'}
+            aria-controls="panel-rejection"
             className={`tab-btn ${activeTab === 'rejection' ? 'active' : ''}`}
             onClick={() => setActiveTab('rejection')}
+            onKeyDown={(e) => handleTabKeyDown(e, 2)}
           >
             <ShieldQuestion size={14} style={{ marginRight: 6, verticalAlign: -2 }} aria-hidden="true" />
             Rejection Assist
@@ -136,9 +193,9 @@ export function PrepareClaimStep() {
         </button>
       </div>
 
-      {/* CLAIM REPORT TAB */}
+      {/* CLAIM REPORT TAB — Dynamic Theme-Aware Preview + Independent White-Page PDF Export */}
       {activeTab === 'report' && (
-        <div className="stack-md">
+        <div id="panel-report" role="tabpanel" aria-labelledby="tab-report" className="stack-md">
           {error?.scope === 'report' && (
             <div className="alert alert-error no-print" role="alert">
               <AlertCircle size={18} className="alert-icon" aria-hidden="true" />
@@ -154,36 +211,41 @@ export function PrepareClaimStep() {
           {loading.report && !report ? (
             <div className="card loading-card">
               <div className="spinner" aria-hidden="true" />
-              <p className="text-muted">Generating structured claim report...</p>
+              <p className="text-muted">Preparing structured claim report...</p>
             </div>
           ) : report ? (
             <>
-              <div className="no-print" style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap' }}>
-                <button
-                  type="button"
-                  className="btn btn-secondary btn-sm"
-                  onClick={() => handleCopy('report', formatReportAsText(report))}
-                >
-                  {copiedKey === 'report' ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
-                  <span>{copiedKey === 'report' ? 'Report Copied' : 'Copy Text'}</span>
-                </button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
-                  <Printer size={15} aria-hidden="true" />
-                  <span>Print View</span>
-                </button>
-                <a href={api.getReportPdfUrl(assessment.claim_id, resolved)} className="btn btn-primary btn-sm" download>
-                  <Download size={15} aria-hidden="true" />
-                  <span>Download Warranty Claim Report PDF</span>
-                </a>
+              <div className="no-print" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                <span className="text-muted text-sm">
+                  Preview adapts to your theme. Downloaded PDF always uses a clean, print-friendly white A4 layout.
+                </span>
+                <div className="inline-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    onClick={() => handleCopy('report', formatReportAsText(report))}
+                  >
+                    {copiedKey === 'report' ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
+                    <span>{copiedKey === 'report' ? 'Report Copied' : 'Copy Text'}</span>
+                  </button>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.print()}>
+                    <Printer size={15} aria-hidden="true" />
+                    <span>Print View</span>
+                  </button>
+                  <a href={api.getReportPdfUrl(assessment.claim_id)} className="btn btn-primary btn-sm" download>
+                    <Download size={15} aria-hidden="true" />
+                    <span>Download PDF</span>
+                  </a>
+                </div>
               </div>
 
-              <article className="report-doc" aria-label="Structured warranty claim report">
+              <article className="report-doc" aria-label="Warranty claim report preview">
                 <div className="report-header">
                   <div>
                     <div style={{ fontSize: 12, fontWeight: 700, letterSpacing: '0.06em', textTransform: 'uppercase', color: 'var(--report-muted)' }}>
                       ClaimPilot AI · Warranty Claim Assessment Report
                     </div>
-                    <h2 style={{ fontSize: 22, fontWeight: 800, marginTop: 4 }}>
+                    <h2 style={{ fontSize: 22, fontWeight: 800, marginTop: 4, color: 'var(--report-ink)' }}>
                       {report.product_details?.product_name || 'Product Warranty Claim'}
                     </h2>
                     {report.is_demo && <span className="badge badge-warning mt-2">DEMO MODE — Synthetic Fixture</span>}
@@ -191,14 +253,14 @@ export function PrepareClaimStep() {
                       <span className="badge badge-neutral mt-2">Synthetic Sample Input · Live AI Investigation</span>
                     )}
                   </div>
-                  <div style={{ textAlign: 'right', fontSize: 13 }}>
+                  <div style={{ textAlign: 'right', fontSize: 13, color: 'var(--report-ink)' }}>
                     <div><strong>Reference:</strong> <span className="font-mono">{report.claim_reference}</span></div>
                     <div><strong>Generated:</strong> {report.report_generated_date}</div>
                   </div>
                 </div>
 
                 <div className="report-section">
-                  <h3>1. Product &amp; Purchase Details</h3>
+                  <h3>A. Product and Purchase Information</h3>
                   <div className="kv-grid">
                     <div className="kv-item"><strong>Product Name</strong>{report.product_details?.product_name || 'Not confirmed'}</div>
                     <div className="kv-item"><strong>Brand / Manufacturer</strong>{report.product_details?.manufacturer || report.product_details?.brand || 'Not confirmed'}</div>
@@ -212,43 +274,102 @@ export function PrepareClaimStep() {
                         : 'Not confirmed'}
                     </div>
                     <div className="kv-item"><strong>Seller</strong>{report.purchase_information?.seller_name || 'Not confirmed'}</div>
-                    <div className="kv-item"><strong>Invoice Number</strong>{report.invoice_information?.invoice_number || 'Not confirmed'}</div>
+                    <div className="kv-item"><strong>Invoice Reference</strong>{report.invoice_information?.invoice_number || 'Not confirmed'}</div>
                   </div>
                 </div>
 
                 <div className="report-section">
-                  <h3>2. Reported Issue &amp; Warranty Status</h3>
-                  <p style={{ fontSize: 14, marginBottom: 10 }}>{report.reported_issue?.description}</p>
+                  <h3>B. Reported Issue (Customer-Reported)</h3>
+                  <p style={{ fontSize: 14, marginBottom: 8 }}>{report.reported_issue?.description}</p>
+                  <p style={{ fontSize: 12.5, color: 'var(--report-muted)' }}>
+                    Onset: {report.reported_issue?.issue_start_date || 'Not specified'} · Physical damage (user-reported): {report.reported_issue?.physical_damage} · Liquid damage (user-reported): {report.reported_issue?.liquid_damage}
+                  </p>
+                </div>
+
+                <div className="report-section">
+                  <h3>C. Warranty Status</h3>
                   <div className="kv-grid">
-                    <div className="kv-item"><strong>Warranty Window</strong>{report.warranty_validity?.status}{report.warranty_validity?.is_provisional ? ' (Provisional)' : ''}</div>
-                    <div className="kv-item"><strong>Dates</strong>{report.warranty_validity?.start_date || 'Unknown'} → {report.warranty_validity?.end_date || 'Unknown'}</div>
-                    <div className="kv-item"><strong>Preliminary Assessment</strong>{report.preliminary_eligibility?.status}</div>
-                    <div className="kv-item"><strong>Summary</strong>{report.preliminary_eligibility?.summary}</div>
+                    <div className="kv-item"><strong>Warranty Status</strong>{report.warranty_validity?.status}{report.warranty_validity?.is_provisional ? ' (Provisional)' : ''}</div>
+                    <div className="kv-item"><strong>Duration</strong>{report.warranty_validity?.duration_label || 'Not verified'}</div>
+                    <div className="kv-item"><strong>Start Date</strong>{report.warranty_validity?.start_date || 'Unknown'}</div>
+                    <div className="kv-item"><strong>Expiry Date</strong>{report.warranty_validity?.end_date || 'Unknown'}</div>
                   </div>
                 </div>
 
                 <div className="report-section">
-                  <h3>3. Reasoning &amp; Citations</h3>
-                  <p className="text-muted text-sm" style={{ lineHeight: 1.6 }}>{report.preliminary_eligibility?.reasoning}</p>
-                  {report.source_urls?.length > 0 && (
-                    <ul style={{ paddingLeft: 18, fontSize: 13, marginTop: 10, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                  <h3>D. Preliminary Assessment</h3>
+                  <p style={{ fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
+                    {String(report.preliminary_eligibility?.status || '').replaceAll('_', ' ')}
+                  </p>
+                  <p style={{ fontSize: 14, marginBottom: 6 }}>{report.preliminary_eligibility?.summary}</p>
+                  <p style={{ fontSize: 13, lineHeight: 1.6, color: 'var(--report-muted)' }}>{report.preliminary_eligibility?.reasoning}</p>
+                </div>
+
+                <div className="report-section">
+                  <h3>E. Key Evidence and Citations</h3>
+                  {report.source_urls?.length > 0 ? (
+                    <ul style={{ paddingLeft: 18, fontSize: 13, marginTop: 6, display: 'flex', flexDirection: 'column', gap: 5 }}>
                       {report.source_urls.map((s) => (
                         <li key={s.source_id}>
                           <strong>[{s.citation_index}] {s.title}</strong> ({s.verification_status}) —{' '}
                           {isSafeExternalUrl(s.url) ? (
-                            <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline' }}>{s.url}</a>
+                            <a href={s.url} target="_blank" rel="noopener noreferrer" style={{ textDecoration: 'underline', color: 'var(--accent-secondary-text)' }}>{s.url}</a>
                           ) : s.url}
                         </li>
                       ))}
                     </ul>
+                  ) : (
+                    <p style={{ fontSize: 13, color: 'var(--report-muted)' }}>No external policy URLs were retrieved for this report.</p>
                   )}
+                </div>
+
+                <div className="report-section">
+                  <h3>F. Recommended Next Actions</h3>
+                  <ol style={{ paddingLeft: 20, fontSize: 13.5, display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {(report.recommended_next_steps || []).map((st, idx) => <li key={idx}>{st}</li>)}
+                  </ol>
                 </div>
 
                 <div className="alert alert-info">
                   <AlertTriangle size={16} className="alert-icon" aria-hidden="true" />
-                  <div className="alert-content text-sm"><strong>Qualification:</strong> {report.disclaimer}</div>
+                  <div className="alert-content text-sm"><strong>G. Important Limitations:</strong> {report.disclaimer}</div>
                 </div>
               </article>
+
+              {/* Compact CTA Section Directly Below Claim Report Preview */}
+              <div className="report-cta-bar no-print">
+                <div style={{ minWidth: 220, flex: 1 }}>
+                  <div style={{ fontWeight: 700, fontSize: '0.98rem' }}>Ready to contact warranty support?</div>
+                  <div className="text-muted text-sm" style={{ marginTop: 2 }}>
+                    Prepare a professional email using the product details, assessment and evidence from your warranty report.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  disabled={loading.email}
+                  onClick={handleReportCtaClick}
+                >
+                  {loading.email ? (
+                    <>
+                      <Loader2 size={15} style={{ animation: 'spin 0.9s linear infinite' }} aria-hidden="true" />
+                      <span>Preparing Draft...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Mail size={15} aria-hidden="true" />
+                      <span>
+                        {isDraftValidForCurrentClaim
+                          ? 'View Email Draft'
+                          : isDraftOutdated
+                            ? 'Regenerate Email Draft'
+                            : 'Generate Email Draft'}
+                      </span>
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </>
+                  )}
+                </button>
+              </div>
             </>
           ) : null}
         </div>
@@ -256,11 +377,19 @@ export function PrepareClaimStep() {
 
       {/* EMAIL DRAFT TAB */}
       {activeTab === 'email' && (
-        <div className="card stack-md">
+        <div id="panel-email" role="tabpanel" aria-labelledby="tab-email" ref={emailSectionRef} className="card stack-md">
           <div>
-            <h2 className="card-title">Claim email draft generator</h2>
+            <div className="inline-actions" style={{ justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 }}>
+              <h2 className="card-title">Claim email draft generator</h2>
+              {emailDraft.is_cautious_draft && emailDraft.generated && (
+                <span className="badge badge-warning">Cautious Preliminary Draft</span>
+              )}
+              {isDraftOutdated && (
+                <span className="badge badge-warning">Outdated — details changed</span>
+              )}
+            </div>
             <p className="card-subtitle">
-              Generate a polite, factual email grounded in your verified assessment. Edits are preserved unless you click Regenerate Draft.
+              Generate a polite, factual email grounded in your report. Reported symptoms are kept distinct from verified invoice and policy facts.
             </p>
           </div>
 
@@ -303,8 +432,86 @@ export function PrepareClaimStep() {
             </label>
           </div>
 
+          <label className="field">
+            <span className="field-label">Reported issue description (editable)</span>
+            <textarea
+              className="textarea"
+              rows={3}
+              value={issueOverrideText}
+              onChange={(e) => setIssueOverrideText(e.target.value)}
+              placeholder="Describe what happens when you use the product (e.g., Screen stopped responding to touch after a normal restart.)"
+            />
+          </label>
+
+          {/* Intelligent Clarification Panel when description is empty, gibberish, irrelevant, or vague */}
+          {emailDraft.clarification_required && validation && (
+            <div className="card-subtle stack-sm" style={{ borderColor: 'var(--warning-border)', background: 'var(--warning-bg)' }} role="status">
+              <div className="inline-actions" style={{ gap: 8 }}>
+                <AlertTriangle size={17} color="var(--warning-text)" aria-hidden="true" />
+                <strong style={{ color: 'var(--warning-text)' }}>Clarification needed before drafting a claim email</strong>
+              </div>
+              <p className="text-sm" style={{ color: 'var(--text)' }}>
+                {validation.clarification_message}
+              </p>
+
+              {validation.clarification_questions?.length > 0 && (
+                <div>
+                  <div className="text-sm" style={{ fontWeight: 600, marginBottom: 4 }}>Helpful questions to answer:</div>
+                  <ul className="text-sm" style={{ paddingLeft: 18, display: 'flex', flexDirection: 'column', gap: 3 }}>
+                    {validation.clarification_questions.map((q, idx) => <li key={idx}>{q}</li>)}
+                  </ul>
+                </div>
+              )}
+
+              {validation.examples?.length > 0 && (
+                <div className="stack-sm" style={{ gap: 6 }}>
+                  <div className="text-sm text-muted" style={{ fontWeight: 600 }}>Examples (click to use as a starting point):</div>
+                  <div className="inline-actions" style={{ flexWrap: 'wrap', gap: 6 }}>
+                    {validation.examples.map((ex, idx) => (
+                      <button
+                        key={idx}
+                        type="button"
+                        className="btn btn-secondary btn-sm"
+                        style={{ fontWeight: 500, whiteSpace: 'normal', textAlign: 'left' }}
+                        onClick={() => setIssueOverrideText(ex)}
+                      >
+                        “{ex}”
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="inline-actions" style={{ marginTop: 4 }}>
+                <button
+                  type="button"
+                  className="btn btn-primary btn-sm"
+                  disabled={loading.email}
+                  onClick={() => handleGenerateEmail({ issueOverride: issueOverrideText })}
+                >
+                  Update Issue &amp; Generate Email
+                </button>
+                {validation.cautious_draft_allowed && (
+                  <button
+                    type="button"
+                    className="btn btn-secondary btn-sm"
+                    disabled={loading.email}
+                    onClick={() => handleGenerateEmail({ allowCautiousDraft: true, issueOverride: issueOverrideText })}
+                  >
+                    Continue with Cautious Draft
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
           <div className="inline-actions">
-            <button type="button" className="btn btn-primary" onClick={handleGenerateEmail} disabled={loading.email}>
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => handleGenerateEmail()}
+              disabled={loading.email}
+            >
               {loading.email ? (
                 <>
                   <Loader2 size={16} style={{ animation: 'spin 0.9s linear infinite' }} aria-hidden="true" />
@@ -333,7 +540,7 @@ export function PrepareClaimStep() {
                       return;
                     }
                     if (launch.isTooLong) {
-                      setMailtoNotice('This draft is too long for a mailto link, so only the recipient and subject were pre-filled. Use "Copy Complete Email", "Download .eml Draft", or Gmail Compose below.');
+                      setMailtoNotice('This draft is too long for a mailto link, so only the recipient and subject were pre-filled. Use Copy Email, Download .eml Draft, or Gmail Compose.');
                     } else {
                       setMailtoNotice('Opening your default mail app. Remember to manually attach your downloaded Warranty Claim Report PDF before sending.');
                     }
@@ -451,7 +658,7 @@ export function PrepareClaimStep() {
 
       {/* REJECTION ASSISTANCE TAB */}
       {activeTab === 'rejection' && (
-        <div className="card stack-md">
+        <div id="panel-rejection" role="tabpanel" aria-labelledby="tab-rejection" className="card stack-md">
           <div>
             <h2 className="card-title">Claim rejection assistance</h2>
             <p className="card-subtitle">
