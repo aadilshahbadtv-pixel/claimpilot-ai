@@ -1,8 +1,7 @@
 from __future__ import annotations
 
 import logging
-import time
-from typing import Any, List, Optional, Type, TypeVar
+from typing import Any, Callable, List, Optional, Type, TypeVar
 
 from google import genai
 from google.genai import errors as genai_errors
@@ -11,6 +10,7 @@ from pydantic import BaseModel, ValidationError
 
 from app.config import Settings
 from app.exceptions import AppError
+from app.utils.retry import RetryCallback, classify_gemini_error, run_with_retries
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +27,14 @@ class GeminiService:
     @property
     def is_configured(self) -> bool:
         return self._settings.gemini_configured
+
+    @property
+    def primary_model(self) -> str:
+        return self._settings.gemini_model
+
+    @property
+    def fallback_model(self) -> str:
+        return self._settings.gemini_fallback_model
 
     def _get_client(self) -> genai.Client:
         if not self._settings.gemini_configured:
@@ -53,8 +61,12 @@ class GeminiService:
         response_schema: Type[T],
         temperature: float = 0.1,
         max_output_tokens: int = 2048,
+        model_override: Optional[str] = None,
+        on_retry: Optional[RetryCallback] = None,
+        cancel_check: Optional[Callable[[], bool]] = None,
     ) -> T:
         client = self._get_client()
+        target_model = (model_override or self._settings.gemini_model).strip() or self._settings.gemini_model
         config = types.GenerateContentConfig(
             system_instruction=system_prompt,
             temperature=temperature,
@@ -63,92 +75,122 @@ class GeminiService:
             response_schema=response_schema,
         )
 
-        last_error: Optional[Exception] = None
         attempts = max(1, self._settings.max_retries + 1)
 
-        for attempt in range(attempts):
-            try:
-                response = client.models.generate_content(
-                    model=self._settings.gemini_model,
-                    contents=user_parts,
-                    config=config,
-                )
-                raw_text = (getattr(response, "text", None) or "").strip()
-                if not raw_text:
-                    raise AppError(
-                        502,
-                        "GEMINI_EMPTY_RESPONSE",
-                        "The AI service returned an empty response. Please try again.",
-                    )
-                try:
-                    return response_schema.model_validate_json(raw_text)
-                except ValidationError as exc:
-                    logger.warning("Gemini returned JSON failing schema validation: %s", exc.errors()[:2])
-                    raise AppError(
-                        502,
-                        "GEMINI_INVALID_OUTPUT",
-                        "The AI service returned an unexpected format. Please try again.",
-                    ) from exc
-
-            except AppError:
-                raise
-            except genai_errors.APIError as exc:
-                last_error = exc
-                status = getattr(exc, "code", None)
-                if status == 429:
-                    if attempt < attempts - 1:
-                        time.sleep(0.8 * (2 ** attempt))
-                        continue
-                    raise AppError(
-                        429,
-                        "GEMINI_RATE_LIMITED",
-                        "The AI service rate limit was reached. Please wait briefly and retry.",
-                    ) from exc
-                if status in (500, 502, 503, 504) and attempt < attempts - 1:
-                    time.sleep(0.8 * (2 ** attempt))
-                    continue
-                logger.warning("Gemini APIError (status=%s)", status)
+        def _invoke(_attempt: int) -> T:
+            response = client.models.generate_content(
+                model=target_model,
+                contents=user_parts,
+                config=config,
+            )
+            raw_text = (getattr(response, "text", None) or "").strip()
+            if not raw_text:
                 raise AppError(
                     502,
-                    "GEMINI_SERVICE_ERROR",
-                    "The Gemini AI service could not complete this request. Please check your API key/model configuration and retry.",
+                    "GEMINI_EMPTY_RESPONSE",
+                    "The AI service returned an empty response. Please try again.",
+                    retryable=True,
+                    fallback_eligible=True,
+                )
+            try:
+                return response_schema.model_validate_json(raw_text)
+            except ValidationError as exc:
+                logger.warning("Gemini returned JSON failing schema validation: %s", exc.errors()[:2])
+                raise AppError(
+                    502,
+                    "GEMINI_INVALID_OUTPUT",
+                    "The AI service returned an unexpected format. Please try again.",
+                    retryable=False,
+                    fallback_eligible=True,
                 ) from exc
-            except TimeoutError as exc:
-                last_error = exc
-                if attempt < attempts - 1:
-                    time.sleep(0.6 * (2 ** attempt))
-                    continue
+
+        try:
+            result, _retries = run_with_retries(
+                _invoke,
+                classify_error=lambda exc: classify_gemini_error(exc)
+                if not isinstance(exc, AppError)
+                else _app_error_retry_decision(exc),
+                max_attempts=attempts,
+                base_delay=self._settings.retry_backoff_base_seconds,
+                service_name=f"gemini:{target_model}",
+                on_retry=on_retry,
+                cancel_check=cancel_check,
+            )
+            return result
+        except AppError:
+            raise
+        except InterruptedError as exc:
+            raise AppError(499, "CANCELLED", "Request cancelled by user.", retryable=False) from exc
+        except genai_errors.APIError as exc:
+            decision = classify_gemini_error(exc)
+            if decision.reason == "auth_error":
+                raise AppError(
+                    502,
+                    "GEMINI_AUTH_ERROR",
+                    "Gemini authentication failed. Please check the backend API key configuration.",
+                    retryable=False,
+                    fallback_eligible=False,
+                ) from exc
+            if decision.reason == "model_not_found":
+                raise AppError(
+                    502,
+                    "GEMINI_MODEL_UNAVAILABLE",
+                    "The configured AI model is currently unavailable. You can retry with the lighter fallback model.",
+                    retryable=False,
+                    fallback_eligible=True,
+                ) from exc
+            if decision.reason == "invalid_request":
+                raise AppError(
+                    400,
+                    "GEMINI_INVALID_REQUEST",
+                    "The AI service could not accept this request format. Please review your inputs and try again.",
+                    retryable=False,
+                    fallback_eligible=False,
+                ) from exc
+            if decision.reason in ("rate_limited", "quota_exhausted"):
+                raise AppError(
+                    429,
+                    "GEMINI_RATE_LIMITED",
+                    "The AI service is experiencing high demand or quota limits. Please retry or try the lighter model.",
+                    retryable=decision.retryable,
+                    fallback_eligible=True,
+                ) from exc
+            raise AppError(
+                502,
+                "GEMINI_SERVICE_ERROR",
+                "The Gemini AI service could not complete this request right now. Please retry or try the lighter model.",
+                retryable=decision.retryable,
+                fallback_eligible=decision.fallback_eligible,
+            ) from exc
+        except Exception as exc:
+            decision = classify_gemini_error(exc)
+            if decision.reason == "timeout_or_network":
                 raise AppError(
                     502,
                     "GEMINI_TIMEOUT",
-                    "The AI service timed out. Please try again.",
+                    "The AI service timed out while responding. Please retry or try the lighter model.",
+                    retryable=True,
+                    fallback_eligible=True,
                 ) from exc
-            except Exception as exc:
-                last_error = exc
-                name = type(exc).__name__
-                if "timeout" in name.lower() or "timed out" in str(exc).lower():
-                    if attempt < attempts - 1:
-                        time.sleep(0.6 * (2 ** attempt))
-                        continue
-                    raise AppError(
-                        502,
-                        "GEMINI_TIMEOUT",
-                        "The AI service timed out. Please try again.",
-                    ) from exc
-                logger.warning("Unexpected Gemini failure: %s", name)
-                raise AppError(
-                    502,
-                    "GEMINI_SERVICE_ERROR",
-                    "Unable to reach the Gemini AI service right now. Please try again.",
-                ) from exc
-
-        logger.warning("Gemini retries exhausted: %s", type(last_error).__name__ if last_error else "unknown")
-        raise AppError(
-            502,
-            "GEMINI_SERVICE_ERROR",
-            "The AI service is temporarily unavailable. Please try again.",
-        )
+            logger.warning("Unexpected Gemini failure: %s", type(exc).__name__)
+            raise AppError(
+                502,
+                "GEMINI_SERVICE_ERROR",
+                "Unable to reach the Gemini AI service right now. Please try again.",
+                retryable=False,
+                fallback_eligible=True,
+            ) from exc
 
     @staticmethod
     def build_bytes_part(data: bytes, mime_type: str) -> Any:
         return types.Part.from_bytes(data=data, mime_type=mime_type)
+
+
+def _app_error_retry_decision(err: AppError):
+    from app.utils.retry import RetryDecision
+
+    return RetryDecision(
+        retryable=err.retryable,
+        reason=err.code.lower(),
+        fallback_eligible=err.fallback_eligible,
+    )

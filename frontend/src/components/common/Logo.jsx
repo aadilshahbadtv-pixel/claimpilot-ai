@@ -1,11 +1,11 @@
 export function Logo({ dark = true, size = 32, showText = true }) {
-  const badgeFill = dark ? '#19201b' : '#14213d';
+  const badgeFill = dark ? '#19201b' : '#0b0b0c';
   const badgeStroke = dark ? '#2e3830' : 'none';
-  const docFill = dark ? '#f6f8f5' : '#f4ede0';
-  const shieldFill = dark ? '#c5f467' : '#ff6b5b';
-  const checkStroke = dark ? '#101411' : '#14213d';
-  const textColor = dark ? '#f3f6f2' : '#14213d';
-  const accentText = dark ? '#c5f467' : '#ff6b5b';
+  const docFill = dark ? '#f6f8f5' : '#f7f8f2';
+  const shieldFill = dark ? '#c5f467' : '#c6f432';
+  const checkStroke = dark ? '#101411' : '#0b0b0c';
+  const textColor = dark ? '#f3f6f2' : '#0b0b0c';
+  const accentText = dark ? '#c5f467' : '#5a7a00';
 
   return (
     <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10 }}>

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from fastapi.responses import Response
 
 from app.config import Settings
@@ -33,6 +33,7 @@ from app.services.pdf_report_service import generate_claim_report_pdf
 from app.services.rejection_service import RejectionAssistService
 from app.services.report_service import build_claim_report
 from app.storage.claim_store import ClaimStore
+from app.utils.filename import build_report_filename
 from app.utils.rate_limit import InMemoryRateLimiter, get_client_key
 
 router = APIRouter(prefix="/api/claim", tags=["Claim"])
@@ -237,10 +238,11 @@ def get_claim_report(
 
 @router.get(
     "/{claim_id}/report.pdf",
-    summary="Download professionally formatted PDF claim report",
+    summary="Download theme-aware Warranty Claim Report PDF",
 )
 def download_claim_report_pdf(
     claim_id: str,
+    theme: str = Query(default="light"),
     settings: Settings = Depends(get_app_settings),
     store: ClaimStore = Depends(get_claim_store),
 ) -> Response:
@@ -252,8 +254,13 @@ def download_claim_report_pdf(
 
     report = build_claim_report(record.assessment, timezone_name=settings.timezone)
     store.save_report(claim_id, report)
-    pdf_bytes = generate_claim_report_pdf(report)
-    filename = f"Warranty_Claim_Report_{report.claim_reference}.pdf"
+    pdf_bytes = generate_claim_report_pdf(report, theme=theme)
+    filename = build_report_filename(
+        brand=report.product_details.brand or report.product_details.manufacturer,
+        product_name=report.product_details.product_name,
+        report_date=report.report_generated_date,
+        claim_reference=report.claim_reference,
+    )
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",

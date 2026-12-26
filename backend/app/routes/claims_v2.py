@@ -50,6 +50,7 @@ from app.services.pdf_report_service import generate_claim_report_pdf
 from app.services.rejection_service import RejectionAssistService
 from app.services.report_service import build_claim_report
 from app.storage.claim_store import ClaimStore
+from app.utils.filename import build_report_filename
 
 router = APIRouter(prefix="/api/v2/claims", tags=["Persistent Claims"])
 
@@ -492,6 +493,7 @@ def update_persistent_claim(
 @router.post("/{claim_id}/investigate", response_model=AgentStatusResponse)
 def start_persistent_investigation(
     claim_id: str,
+    use_fallback_model: bool = Query(default=False),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
@@ -532,6 +534,7 @@ def start_persistent_investigation(
             additional_details=claim.additional_details,
             extended_warranty_provider=claim.extended_warranty_provider,
         ),
+        use_fallback_model=use_fallback_model,
     )
 
     prev = claim.claim_status
@@ -568,7 +571,16 @@ def start_persistent_investigation(
                 _persist_assessment_to_db(claim.id, user.id, assessment, settings)
         except Exception as exc:
             err_msg = getattr(exc, "message", "Agent investigation failed. Your draft is preserved; please retry.")
-            store.update_agent_status(claim.id, run_state="failed", error_message=err_msg, can_retry=True)
+            err_code = str(getattr(exc, "code", "") or "")
+            fallback_eligible = bool(getattr(exc, "fallback_eligible", False))
+            can_fallback = bool(fallback_eligible and not use_fallback_model and not err_code.startswith("TAVILY_"))
+            store.update_agent_status(
+                claim.id,
+                run_state="failed",
+                error_message=err_msg,
+                can_retry=True,
+                can_retry_fallback=can_fallback,
+            )
             s_db = get_session_factory()()
             try:
                 c_row = s_db.execute(select(Claim).where(Claim.id == claim.id)).scalar_one_or_none()
@@ -585,6 +597,7 @@ def start_persistent_investigation(
 @router.get("/{claim_id}/report.pdf")
 def download_persistent_claim_pdf(
     claim_id: str,
+    theme: str = Query(default="light"),
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_app_settings),
@@ -604,11 +617,18 @@ def download_persistent_claim_pdf(
             "country": user.country,
         },
         version_number=max(1, len(claim.report_versions)),
+        theme=theme,
+    )
+    filename = build_report_filename(
+        brand=report.product_details.brand or report.product_details.manufacturer,
+        product_name=report.product_details.product_name,
+        report_date=report.report_generated_date,
+        claim_reference=report.claim_reference,
     )
     return Response(
         content=pdf_bytes,
         media_type="application/pdf",
-        headers={"Content-Disposition": f'attachment; filename="Warranty_Claim_Report_{report.claim_reference}.pdf"'},
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 
 

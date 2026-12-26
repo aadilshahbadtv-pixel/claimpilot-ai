@@ -22,6 +22,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useClaim } from '../../context/ClaimContext';
+import { useTheme } from '../../context/ThemeContext';
 import { api } from '../../services/api';
 import { isSafeExternalUrl } from '../../utils/formatters';
 
@@ -103,6 +104,7 @@ function AccordionItem({ id, title, icon, count, badgeLabel, badgeClass, isOpen,
 
 export function AssessmentResultsStep() {
   const { assessment, setStep, fetchReport, toggleChecklist, loading } = useClaim();
+  const { resolved } = useTheme();
   const [openAccordions, setOpenAccordions] = useState({});
   const [expandedSources, setExpandedSources] = useState({});
   const [showAllFindings, setShowAllFindings] = useState(false);
@@ -204,7 +206,6 @@ export function AssessmentResultsStep() {
   ];
 
   const visibleFindings = showAllFindings ? keyFindings : keyFindings.slice(0, 4);
-  const visibleSources = showAllSources ? uniqueSources : uniqueSources.slice(0, 4);
 
   const missingGaps = [...(missing_information || []), ...(eligibility.uncertainties || [])];
   const hasMissingOrActions =
@@ -421,7 +422,7 @@ export function AssessmentResultsStep() {
           </div>
 
           <div className="inline-actions">
-            <a href={api.getReportPdfUrl(claim_id)} className="btn btn-secondary btn-sm" download>
+            <a href={api.getReportPdfUrl(claim_id, resolved)} className="btn btn-secondary btn-sm" download>
               <Download size={14} aria-hidden="true" />
               <span>Download Report PDF</span>
             </a>
@@ -666,23 +667,46 @@ export function AssessmentResultsStep() {
         </section>
       )}
 
-      {/* SECTION E — Retrieved Sources (Compact expandable rows) */}
-      <section className="stack-sm" aria-label="Retrieved sources">
-        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+      {/* SECTION E — Consolidated Research Summary + Expandable Source List */}
+      <section className="card stack-md" aria-label="Consolidated research summary and sources">
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: 10 }}>
           <div>
-            <h3 className="section-heading" style={{ marginBottom: 2 }}>Retrieved Sources ({uniqueSources.length})</h3>
-            <p className="text-muted text-sm">Citations match pages returned by search. Official status is distinguished from unverified secondary sources.</p>
+            <h3 className="card-title">Consolidated Research Summary</h3>
+            <p className="card-subtitle">
+              {uniqueSources.length > 0
+                ? `${uniqueSources.length} unique source(s) reviewed (${uniqueSources.filter((s) => s.is_official && !s.is_demo).length} official manufacturer domain(s)).`
+                : 'No external policy sources were retrieved for this claim.'}
+            </p>
           </div>
-          {uniqueSources.length > 4 && (
-            <button type="button" className="btn btn-secondary btn-sm" onClick={() => setShowAllSources((v) => !v)}>
-              {showAllSources ? 'Show fewer sources' : `View All Sources (${uniqueSources.length})`}
+          {uniqueSources.length > 0 && (
+            <button
+              type="button"
+              className="btn btn-secondary btn-sm"
+              aria-expanded={showAllSources}
+              onClick={() => setShowAllSources((v) => !v)}
+            >
+              {showAllSources ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+              <span>{showAllSources ? 'Hide sources' : `View all sources (${uniqueSources.length})`}</span>
             </button>
           )}
         </div>
 
-        {uniqueSources.length > 0 ? (
-          <div className="stack-sm">
-            {visibleSources.map((src) => {
+        <div className="card-subtle stack-sm">
+          <p className="text-sm" style={{ lineHeight: 1.6 }}>
+            {uniqueSources.length > 0
+              ? `Findings across ${uniqueSources.length} retrieved page(s) were cross-checked for regional applicability and standard vs. extended warranty terms. ${warranty.status === 'Active' ? 'The deterministic warranty window appears active.' : warranty.status === 'Expired' ? 'The deterministic warranty window appears expired.' : 'The exact warranty end date remains unverified.'}`
+              : 'Insufficient official web evidence was retrieved. Add missing product/model details or check official manufacturer support manually.'}
+          </p>
+          {warnings.length > 0 && (
+            <div className="text-sm text-muted">
+              <strong>Contradictions / limits noted:</strong> {warnings.slice(0, 2).join(' ')}
+            </div>
+          )}
+        </div>
+
+        {showAllSources && uniqueSources.length > 0 && (
+          <div className="stack-sm fade-in">
+            {uniqueSources.map((src) => {
               const safeHref = isSafeExternalUrl(src.url) ? src.url : null;
               const isExpanded = Boolean(expandedSources[src.source_id]);
               const badgeCls = src.is_demo
@@ -709,8 +733,8 @@ export function AssessmentResultsStep() {
                         aria-expanded={isExpanded}
                         onClick={() => setExpandedSources((prev) => ({ ...prev, [src.source_id]: !prev[src.source_id] }))}
                       >
-                        {isExpanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                        <span>{isExpanded ? 'Hide Details' : 'View Details'}</span>
+                        {isExpanded ? <ChevronUp size={14} aria-hidden="true" /> : <ChevronDown size={14} aria-hidden="true" />}
+                        <span>{isExpanded ? 'Hide Details' : 'Expand'}</span>
                       </button>
                       {safeHref && (
                         <a href={safeHref} target="_blank" rel="noopener noreferrer" className="btn btn-secondary btn-sm">
@@ -730,7 +754,7 @@ export function AssessmentResultsStep() {
                         <p className="text-sm text-muted" style={{ fontStyle: 'italic' }}>{src.source_limitation}</p>
                       )}
                       <div className="text-sm text-muted" style={{ wordBreak: 'break-all' }}>
-                        <strong>Source:</strong> {src.domain} · {src.region} · Retrieved {src.retrieval_date}
+                        <strong>Publisher:</strong> {src.domain} · {src.region} · Retrieved {src.retrieval_date}
                       </div>
                     </div>
                   )}
@@ -738,8 +762,6 @@ export function AssessmentResultsStep() {
               );
             })}
           </div>
-        ) : (
-          <div className="card-subtle text-muted text-sm">No external policy sources were retrieved for this claim.</div>
         )}
       </section>
 
@@ -750,7 +772,7 @@ export function AssessmentResultsStep() {
           <span>Edit Issue Details</span>
         </button>
         <div className="inline-actions">
-          <a href={api.getReportPdfUrl(claim_id)} className="btn btn-secondary" download>
+          <a href={api.getReportPdfUrl(claim_id, resolved)} className="btn btn-secondary" download>
             <Download size={16} aria-hidden="true" />
             <span>Download Warranty Claim Report PDF</span>
           </a>

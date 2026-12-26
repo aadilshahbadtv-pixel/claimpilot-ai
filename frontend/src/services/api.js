@@ -102,7 +102,8 @@ export const api = {
   deleteAccount: () => request('/api/auth/account', { method: 'DELETE' }),
 
   // Dashboard
-  getDashboardSummary: () => request('/api/dashboard/summary'),
+  getDashboardSummary: (expiringDays = 90) =>
+    request(`/api/dashboard/summary?expiring_days=${encodeURIComponent(expiringDays)}`),
 
   // Products & Passport
   listProducts: (params = {}) => {
@@ -159,8 +160,13 @@ export const api = {
   createPersistentClaim: (payload) => request('/api/v2/claims', { method: 'POST', body: payload }),
   getPersistentClaim: (id) => request(`/api/v2/claims/${encodeURIComponent(id)}`),
   updatePersistentClaim: (id, payload) => request(`/api/v2/claims/${encodeURIComponent(id)}`, { method: 'PATCH', body: payload }),
-  startPersistentInvestigation: (id) => request(`/api/v2/claims/${encodeURIComponent(id)}/investigate`, { method: 'POST' }),
-  getPersistentClaimPdfUrl: (id) => `${API_BASE_URL}/api/v2/claims/${encodeURIComponent(id)}/report.pdf`,
+  startPersistentInvestigation: (id, { useFallbackModel = false } = {}) =>
+    request(
+      `/api/v2/claims/${encodeURIComponent(id)}/investigate${useFallbackModel ? '?use_fallback_model=true' : ''}`,
+      { method: 'POST' }
+    ),
+  getPersistentClaimPdfUrl: (id, theme = 'light') =>
+    `${API_BASE_URL}/api/v2/claims/${encodeURIComponent(id)}/report.pdf?theme=${encodeURIComponent(theme)}`,
   generatePersistentEmail: (id, payload) => request(`/api/v2/claims/${encodeURIComponent(id)}/email`, { method: 'POST', body: payload }),
   analyzePersistentRejection: (id, payload) => request(`/api/v2/claims/${encodeURIComponent(id)}/rejection-assist`, { method: 'POST', body: payload }),
   deletePersistentClaim: (id) => request(`/api/v2/claims/${encodeURIComponent(id)}`, { method: 'DELETE' }),
@@ -187,7 +193,8 @@ export const api = {
   getAssessment: (claimId) => request(`/api/claim/${encodeURIComponent(claimId)}/assessment`),
   toggleChecklistItem: (claimId, itemId, confirmed) => request(`/api/claim/${encodeURIComponent(claimId)}/checklist`, { method: 'POST', body: { item_id: itemId, confirmed } }),
   getReport: (claimId) => request(`/api/claim/${encodeURIComponent(claimId)}/report`),
-  getReportPdfUrl: (claimId) => `${API_BASE_URL}/api/claim/${encodeURIComponent(claimId)}/report.pdf`,
+  getReportPdfUrl: (claimId, theme = 'light') =>
+    `${API_BASE_URL}/api/claim/${encodeURIComponent(claimId)}/report.pdf?theme=${encodeURIComponent(theme)}`,
   getWarrantyIcsUrl: (claimId) => `${API_BASE_URL}/api/claim/${encodeURIComponent(claimId)}/warranty.ics`,
   generateEmail: (claimId, { purpose, recipient, rejectionContext = null }) =>
     request(`/api/claim/${encodeURIComponent(claimId)}/email`, {

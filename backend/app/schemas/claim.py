@@ -88,6 +88,7 @@ class ClaimAssessRequest(BaseModel):
     issue_description: str = Field(min_length=10, max_length=2000)
     issue_details: IssueDetails = Field(default_factory=IssueDetails)
     user_modified_fields: List[str] = Field(default_factory=list)
+    use_fallback_model: bool = False
 
 
 class ClarificationQuestion(BaseModel):
@@ -132,6 +133,9 @@ class AgentStatusResponse(BaseModel):
     clarification_questions: List[ClarificationQuestion] = Field(default_factory=list)
     error_message: Optional[str] = None
     can_retry: bool = False
+    can_retry_fallback: bool = False
+    model_used: Optional[str] = None
+    fallback_used: bool = False
     assessment_ready: bool = False
 
 

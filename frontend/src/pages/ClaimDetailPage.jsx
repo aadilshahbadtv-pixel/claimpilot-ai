@@ -10,10 +10,15 @@ import {
   Loader2,
   Mail,
   Play,
+  RotateCcw,
   ShieldQuestion,
+  Sparkles,
   Trash2,
 } from 'lucide-react';
+import { AgentProgressTrace } from '../components/assessment/AgentProgressTrace';
+import { useTheme } from '../context/ThemeContext';
 import { api } from '../services/api';
+import { buildGmailComposeUrl, buildMailtoLaunch, downloadEmlDraft } from '../utils/emailUtils';
 import { copyToClipboard, isSafeExternalUrl } from '../utils/formatters';
 
 const CLAIM_STATUSES = [
@@ -33,6 +38,7 @@ const CLAIM_STATUSES = [
 export function ClaimDetailPage() {
   const { claimId } = useParams();
   const navigate = useNavigate();
+  const { resolved } = useTheme();
   const [claim, setClaim] = useState(null);
   const [agentLive, setAgentLive] = useState(null);
   const [tab, setTab] = useState('overview');
@@ -40,6 +46,7 @@ export function ClaimDetailPage() {
   const [running, setRunning] = useState(false);
   const [error, setError] = useState(null);
   const [copied, setCopied] = useState('');
+  const [mailtoNotice, setMailtoNotice] = useState('');
   const [issueForm, setIssueForm] = useState({
     issue_description: '',
     issue_start_date: '',
@@ -87,8 +94,9 @@ export function ClaimDetailPage() {
     return () => stopPoll();
   }, [load]);
 
-  const startInvestigation = async (e) => {
+  const startInvestigation = async (e, { useFallbackModel = false } = {}) => {
     e?.preventDefault();
+    if (running) return;
     setError(null);
     if (issueForm.issue_description.trim().length < 10) {
       setError('Describe the product issue in at least 10 characters.');
@@ -97,8 +105,10 @@ export function ClaimDetailPage() {
     setRunning(true);
     setTab('agent');
     try {
-      await api.updatePersistentClaim(claimId, issueForm);
-      const st = await api.startPersistentInvestigation(claimId);
+      if (!useFallbackModel) {
+        await api.updatePersistentClaim(claimId, issueForm);
+      }
+      const st = await api.startPersistentInvestigation(claimId, { useFallbackModel });
       setAgentLive(st);
       stopPoll();
       pollRef.current = window.setInterval(async () => {
@@ -191,7 +201,7 @@ export function ClaimDetailPage() {
             {CLAIM_STATUSES.map((s) => <option key={s} value={s}>{s.replaceAll('_', ' ')}</option>)}
           </select>
           {assess && (
-            <a href={api.getPersistentClaimPdfUrl(claimId)} className="btn btn-primary btn-sm" download>
+            <a href={api.getPersistentClaimPdfUrl(claimId, resolved)} className="btn btn-primary btn-sm" download>
               <Download size={14} /> PDF Report
             </a>
           )}
@@ -247,26 +257,47 @@ export function ClaimDetailPage() {
       )}
 
       {tab === 'agent' && (
-        <div className="card stack-sm">
-          <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
-            <h3 className="card-title">Agent Execution Trace</h3>
-            {agentLive?.run_state && <span className="badge badge-dark">{agentLive.run_state}</span>}
-          </div>
+        <div className="stack-sm">
+          <AgentProgressTrace
+            steps={(agentLive?.steps || claim.agent_activity || []).map((s, idx) => ({
+              step_id: s.step_id || `step-${idx}`,
+              tool_name: s.tool_name,
+              title: s.title,
+              status: s.status,
+              action_summary: s.action_summary || s.activity_summary || '',
+              result_summary: s.result_summary || null,
+              decision_note: s.decision_note || null,
+              sources_found: s.sources_found,
+              started_at: s.started_at,
+              completed_at: s.completed_at,
+              retry_count: s.retry_count || 0,
+            }))}
+            runState={agentLive?.run_state || claim.investigation_status || 'idle'}
+          />
+          {(agentLive?.run_state === 'failed' || agentLive?.run_state === 'cancelled') && agentLive?.error_message && (
+            <div className="alert alert-error" role="alert">
+              <AlertCircle size={18} className="alert-icon" aria-hidden="true" />
+              <div className="alert-content stack-sm">
+                <div>{agentLive.error_message}</div>
+                <div className="inline-actions">
+                  <button type="button" className="btn btn-primary btn-sm" disabled={running} onClick={() => startInvestigation(null, { useFallbackModel: false })}>
+                    <RotateCcw size={14} aria-hidden="true" /> Retry Investigation
+                  </button>
+                  {agentLive.can_retry_fallback && (
+                    <button type="button" className="btn btn-secondary btn-sm" disabled={running} onClick={() => startInvestigation(null, { useFallbackModel: true })}>
+                      <Sparkles size={14} aria-hidden="true" /> Retry with Lighter Model
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
           {(agentLive?.adaptive_decisions?.length > 0 || assess?.adaptive_decisions?.length > 0) && (
             <div className="alert alert-warning">
-              <GitBranch size={16} className="alert-icon" />
+              <GitBranch size={16} className="alert-icon" aria-hidden="true" />
               <div className="text-sm">{(agentLive?.adaptive_decisions || assess?.adaptive_decisions || []).join(' · ')}</div>
             </div>
           )}
-          {(agentLive?.steps || claim.agent_activity || []).map((s, i) => (
-            <div key={i} className="card-subtle">
-              <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
-                <strong>{s.title} <span className="font-mono text-muted" style={{ fontSize: 11.5 }}>({s.tool_name})</span></strong>
-                <span className="badge badge-neutral">{s.status}</span>
-              </div>
-              <div className="text-muted text-sm mt-2">{s.result_summary || s.activity_summary || s.action_summary}</div>
-            </div>
-          ))}
         </div>
       )}
 
@@ -315,7 +346,7 @@ export function ClaimDetailPage() {
           <div className="inline-actions" style={{ justifyContent: 'space-between' }}>
             <h3 className="card-title">Claim PDF &amp; Email Draft</h3>
             {assess && (
-              <a href={api.getPersistentClaimPdfUrl(claimId)} className="btn btn-primary btn-sm" download>
+              <a href={api.getPersistentClaimPdfUrl(claimId, resolved)} className="btn btn-primary btn-sm" download>
                 <Download size={14} /> Download Warranty Claim Report PDF
               </a>
             )}
@@ -333,9 +364,63 @@ export function ClaimDetailPage() {
               <textarea className="textarea font-mono" style={{ minHeight: 280, fontSize: 13 }} value={emailDraft.body} onChange={(e) => setClaim((p) => ({ ...p, email_draft: { ...p.email_draft, body: e.target.value } }))} />
               <div className="inline-actions">
                 <button type="button" className="btn btn-primary btn-sm" onClick={handleSaveEmailEdit}>{copied === 'saved' ? <CheckCircle2 size={14} /> : null} Save Edited Draft</button>
-                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('email', `Subject: ${emailDraft.subject}\n\n${emailDraft.body}`)}><Copy size={14} /> {copied === 'email' ? 'Copied' : 'Copy Full Email'}</button>
-                <a className="btn btn-secondary btn-sm" href={`mailto:${encodeURIComponent(emailDraft.recipient || '')}?subject=${encodeURIComponent(emailDraft.subject)}&body=${encodeURIComponent(emailDraft.body)}`}>Open Mail Client</a>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() => {
+                    const launch = buildMailtoLaunch({
+                      recipient: emailDraft.recipient || emailRecipient,
+                      subject: emailDraft.subject,
+                      body: emailDraft.body,
+                    });
+                    if (!launch.recipientValid) {
+                      setMailtoNotice('The recipient email format looks invalid. Please fix or clear it before opening your mail client.');
+                      return;
+                    }
+                    if (launch.isTooLong) {
+                      setMailtoNotice('This draft is too long for a mailto link, so only recipient and subject were pre-filled. Use Copy Email, Gmail Compose, or Download .eml Draft.');
+                    } else {
+                      setMailtoNotice('Opening your mail app. Please manually attach your downloaded Warranty Claim Report PDF before sending.');
+                    }
+                    window.location.href = launch.url;
+                  }}
+                >
+                  <Mail size={14} aria-hidden="true" /> Open Mail Client
+                </button>
+                <a
+                  href={buildGmailComposeUrl({
+                    recipient: emailDraft.recipient || emailRecipient,
+                    subject: emailDraft.subject,
+                    body: emailDraft.body,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary btn-sm"
+                >
+                  <ExternalLink size={14} aria-hidden="true" /> Open Gmail Compose
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-secondary btn-sm"
+                  onClick={() =>
+                    downloadEmlDraft({
+                      recipient: emailDraft.recipient || emailRecipient,
+                      subject: emailDraft.subject,
+                      body: emailDraft.body,
+                      filename: `Claim_Email_${claim.claim_reference || 'draft'}.eml`,
+                    })
+                  }
+                >
+                  <Download size={14} aria-hidden="true" /> Download .eml Draft
+                </button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('email', `Subject: ${emailDraft.subject}\n\n${emailDraft.body}`)}><Copy size={14} /> {copied === 'email' ? 'Copied' : 'Copy Email'}</button>
+                <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('subject', emailDraft.subject)}><Copy size={14} /> {copied === 'subject' ? 'Copied' : 'Copy Subject'}</button>
+                {(emailDraft.recipient || emailRecipient) && (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('recipient', emailDraft.recipient || emailRecipient)}><Copy size={14} /> {copied === 'recipient' ? 'Copied' : 'Copy Recipient'}</button>
+                )}
               </div>
+              {mailtoNotice && <div className="alert alert-info text-sm" role="status">{mailtoNotice}</div>}
+              <p className="text-sm text-muted">Note: Browser mail links cannot attach files automatically. Manually attach the downloaded Warranty Claim Report PDF before sending.</p>
             </div>
           )}
         </div>

@@ -71,11 +71,20 @@ export function DescribeIssueStep() {
   return (
     <form className="card stack-md" onSubmit={handleSubmit}>
       <div>
-        <h2 className="card-title">Describe the product issue</h2>
+        <h2 className="card-title">Confirm details &amp; describe the issue</h2>
         <p className="card-subtitle">
-          Preparing claim for <strong>{correctedInvoice.product_name || correctedInvoice.brand || 'your product'}</strong>
-          {correctedInvoice.purchase_date ? ` · Purchased ${correctedInvoice.purchase_date}` : ''}
+          Warranty analysis will only start when you explicitly click <strong>Analyse Warranty</strong>.
         </p>
+      </div>
+
+      {/* Explicit user confirmation review summary before launching analysis */}
+      <div className="card-subtle">
+        <div className="kv-grid">
+          <div className="kv-item"><strong>Product</strong>{correctedInvoice.product_name || 'Not provided'}</div>
+          <div className="kv-item"><strong>Brand / Model</strong>{[correctedInvoice.brand, correctedInvoice.model_number].filter(Boolean).join(' · ') || 'Not provided'}</div>
+          <div className="kv-item"><strong>Purchase Date</strong>{correctedInvoice.purchase_date || 'Missing'}</div>
+          <div className="kv-item"><strong>Invoice Ref</strong>{correctedInvoice.invoice_number || 'Missing'}</div>
+        </div>
       </div>
 
       <div className="alert alert-info">
@@ -191,7 +200,7 @@ export function DescribeIssueStep() {
           <span>Back to Invoice Details</span>
         </button>
         <button type="submit" className="btn btn-primary btn-lg" disabled={loading.assess}>
-          <span>Launch AI Agent Investigation</span>
+          <span>{loading.assess ? 'Starting Analysis...' : 'Analyse Warranty'}</span>
           <ArrowRight size={17} aria-hidden="true" />
         </button>
       </div>

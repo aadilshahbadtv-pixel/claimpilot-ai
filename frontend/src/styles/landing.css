@@ -20,7 +20,7 @@
   background: var(--header-bg);
   backdrop-filter: var(--header-blur);
   -webkit-backdrop-filter: var(--header-blur);
-  border-bottom: 1px solid rgba(20, 33, 61, 0.08);
+  border-bottom: 1px solid var(--border-subtle);
   transition: background-color var(--dur-norm) var(--ease-std),
     border-color var(--dur-norm) var(--ease-std),
     box-shadow var(--dur-norm) var(--ease-std);

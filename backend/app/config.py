@@ -28,6 +28,7 @@ class Settings(BaseModel):
     demo_mode: bool = Field(default=False)
     gemini_api_key: str = Field(default="")
     gemini_model: str = Field(default="gemini-3.5-flash-lite")
+    gemini_fallback_model: str = Field(default="gemini-2.5-flash-lite")
     tavily_api_key: str = Field(default="")
     allowed_origins: List[str] = Field(
         default_factory=lambda: ["http://localhost:5173", "http://127.0.0.1:5173"]
@@ -38,6 +39,7 @@ class Settings(BaseModel):
     gemini_timeout_seconds: float = Field(default=45.0)
     tavily_timeout_seconds: float = Field(default=20.0)
     max_retries: int = Field(default=2)
+    retry_backoff_base_seconds: float = Field(default=1.0)
     rate_limit_requests_per_minute: int = Field(default=60)
     rate_limit_upload_per_minute: int = Field(default=20)
     policy_cache_ttl_minutes: int = Field(default=60, ge=5, le=720)
@@ -98,6 +100,7 @@ def get_settings() -> Settings:
         demo_mode=_parse_bool(os.getenv("DEMO_MODE"), default=False),
         gemini_api_key=os.getenv("GEMINI_API_KEY", "").strip(),
         gemini_model=os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite").strip() or "gemini-3.5-flash-lite",
+        gemini_fallback_model=os.getenv("GEMINI_FALLBACK_MODEL", "gemini-2.5-flash-lite").strip() or "gemini-2.5-flash-lite",
         tavily_api_key=os.getenv("TAVILY_API_KEY", "").strip(),
         allowed_origins=_parse_origins(os.getenv("ALLOWED_ORIGINS")),
         claim_ttl_minutes=int(ttl_raw) if ttl_raw.isdigit() else 120,

@@ -47,7 +47,7 @@ from app.services.warranty_service import (
     _detect_duration_conflict,
     _extract_issue_topic,
 )
-from app.storage.claim_store import ClaimStore
+from app.storage.claim_store import ClaimStore, ResearchCheckpoint
 from app.utils.date_calculator import (
     calculate_warranty_validity,
     get_today_india,
@@ -113,11 +113,17 @@ class ClaimPilotAgentOrchestrator:
                     emit_progress=True,
                 )
             except AppError as exc:
+                can_fallback = bool(
+                    exc.fallback_eligible
+                    and not request.use_fallback_model
+                    and not exc.code.startswith("TAVILY_")
+                )
                 self._store.update_agent_status(
                     claim_id,
                     run_state="failed",
                     error_message=exc.message,
                     can_retry=True,
+                    can_retry_fallback=can_fallback,
                 )
             except Exception as exc:
                 logger.error("Agent worker unexpected error: %s", type(exc).__name__)
@@ -126,6 +132,7 @@ class ClaimPilotAgentOrchestrator:
                     run_state="failed",
                     error_message="The agent encountered an unexpected error. Your completed inputs are preserved; please retry.",
                     can_retry=True,
+                    can_retry_fallback=False,
                 )
 
         t = threading.Thread(target=_worker, name=f"claimpilot-agent-{claim_id[:8]}", daemon=True)
@@ -198,6 +205,7 @@ class ClaimPilotAgentOrchestrator:
         *,
         search_depth: str = "advanced",
         max_results: int = 4,
+        on_retry=None,
     ) -> Tuple[List[RawSearchResult], int]:
         hits_added: List[RawSearchResult] = []
         cache_hits = 0
@@ -207,6 +215,7 @@ class ClaimPilotAgentOrchestrator:
                 max_results=max_results,
                 include_domains=official_domains if official_domains else None,
                 search_depth=search_depth,
+                on_retry=on_retry,
             )
             for hit in hits:
                 if hit.from_cache:
@@ -216,6 +225,24 @@ class ClaimPilotAgentOrchestrator:
                     seen_urls.add(norm)
                     hits_added.append(hit)
         return hits_added, cache_hits
+
+    @staticmethod
+    def _build_research_fingerprint(request: ClaimAssessRequest) -> str:
+        inv = request.corrected_invoice
+        det = request.issue_details
+        parts = [
+            inv.brand or "",
+            inv.manufacturer or "",
+            inv.product_name or "",
+            inv.model_number or "",
+            inv.country_region or "India",
+            inv.extended_warranty_info or "",
+            det.physical_damage or "unknown",
+            det.liquid_damage or "unknown",
+            det.extended_warranty_provider or "",
+            (request.issue_description or "").strip().lower()[:160],
+        ]
+        return "|".join(p.strip().lower() for p in parts)
 
     @staticmethod
     def _build_demo_payload(request: ClaimAssessRequest, evidence: List[EvidenceRecord]) -> _GeminiEligibilityPayload:
@@ -343,7 +370,28 @@ class ClaimPilotAgentOrchestrator:
         duration_missing_initially = parse_duration_months(inv.warranty_information) is None
         has_extended_context = bool(inv.extended_warranty_info or det.extended_warranty_provider)
 
-        if use_demo:
+        fingerprint = self._build_research_fingerprint(request)
+        existing_checkpoint = self._store.get_research_checkpoint(claim_id)
+        can_reuse_checkpoint = bool(
+            not use_demo
+            and existing_checkpoint is not None
+            and existing_checkpoint.fingerprint == fingerprint
+            and (request.use_fallback_model or bool(existing_checkpoint.evidence))
+        )
+
+        if can_reuse_checkpoint and existing_checkpoint is not None:
+            evidence = [ev.model_copy(deep=True) for ev in existing_checkpoint.evidence]
+            all_queries = list(existing_checkpoint.queries)
+            warnings = list(existing_checkpoint.warnings)
+            adaptive_decisions.extend(existing_checkpoint.adaptive_decisions)
+            extended_warranty_notes = list(existing_checkpoint.extended_warranty_notes)
+            has_potential_conflict = existing_checkpoint.has_potential_conflict
+            has_official_evidence = existing_checkpoint.has_official_evidence
+            reuse_msg = f"Reused {len(evidence)} previously retrieved policy source(s) (skipped redundant web search)."
+            self._emit_step(claim_id, step_map, "live_research", status="completed", result_summary=reuse_msg, sources_found=len(evidence), iterations_used=iterations, emit=emit_progress)
+            self._emit_step(claim_id, step_map, "source_verification", status="completed", result_summary="Reused verified source classifications from previous attempt.", sources_found=len(evidence), iterations_used=iterations, emit=emit_progress)
+            self._emit_step(claim_id, step_map, "adaptive_followup", status="skipped", result_summary="Resumed from checkpointed research state.", iterations_used=iterations, emit=emit_progress)
+        elif use_demo:
             self._emit_step(
                 claim_id,
                 step_map,
@@ -378,17 +426,29 @@ class ClaimPilotAgentOrchestrator:
             raw_results: List[RawSearchResult] = []
             cache_hits = 0
 
+            def _on_tavily_retry(next_attempt: int, max_attempts: int, _delay: float, _decision) -> None:
+                step_map["live_research"].retry_count += 1
+                self._emit_step(
+                    claim_id,
+                    step_map,
+                    "live_research",
+                    status="retrying",
+                    action_summary=f"Reconnecting to warranty search service — attempt {next_attempt} of {max_attempts}.",
+                    iterations_used=iterations,
+                    emit=emit_progress,
+                )
+
             try:
                 if official_domains:
                     hits, c_hits = self._run_research_pass(
-                        base_queries[:2], official_domains, seen_urls, search_depth="advanced", max_results=4
+                        base_queries[:2], official_domains, seen_urls, search_depth="advanced", max_results=4, on_retry=_on_tavily_retry
                     )
                     raw_results.extend(hits)
                     cache_hits += c_hits
                 if len(raw_results) < 3:
                     extra_q = base_queries[1:] if official_domains else base_queries[:3]
                     hits, c_hits = self._run_research_pass(
-                        extra_q, [], seen_urls, search_depth="basic", max_results=4
+                        extra_q, [], seen_urls, search_depth="basic", max_results=4, on_retry=_on_tavily_retry
                     )
                     raw_results.extend(hits)
                     cache_hits += c_hits
@@ -501,6 +561,20 @@ class ClaimPilotAgentOrchestrator:
                 warnings.append("Retrieved policy snippets mention multiple warranty durations. Confirm the exact duration for your model and purchase date.")
             warnings.append("Current web policy pages may differ from terms in force on your original purchase date.")
 
+            self._store.save_research_checkpoint(
+                claim_id,
+                ResearchCheckpoint(
+                    fingerprint=fingerprint,
+                    evidence=[ev.model_copy(deep=True) for ev in evidence],
+                    queries=list(all_queries),
+                    warnings=list(warnings),
+                    adaptive_decisions=list(adaptive_decisions),
+                    extended_warranty_notes=list(extended_warranty_notes),
+                    has_potential_conflict=has_potential_conflict,
+                    has_official_evidence=has_official_evidence,
+                ),
+            )
+
         if inv.warranty_information:
             warnings.append("Warranty text printed on an invoice is treated as supporting context, not automatically a complete official manufacturer policy.")
 
@@ -539,9 +613,33 @@ class ClaimPilotAgentOrchestrator:
 
         # TOOL 6: Coverage & Exclusion Assessment (Gemini / Demo reasoning)
         iterations += 1
-        self._emit_step(claim_id, step_map, "coverage_assessment", status="running", iterations_used=iterations, emit=emit_progress)
         valid_evidence_ids = {ev.source_id for ev in evidence}
         use_demo_reasoning = use_demo or (self._settings.demo_mode and not self._gemini.is_configured)
+        using_fallback = bool(request.use_fallback_model and not use_demo_reasoning)
+        selected_model = (
+            getattr(self._gemini, "fallback_model", self._settings.gemini_fallback_model)
+            if using_fallback
+            else getattr(self._gemini, "primary_model", self._settings.gemini_model)
+        )
+        self._emit_step(
+            claim_id,
+            step_map,
+            "coverage_assessment",
+            status="running",
+            action_summary=(
+                "Evaluating retrieved warranty evidence using lighter fallback model."
+                if using_fallback
+                else "Matching reported symptoms against retrieved evidence and guardrails."
+            ),
+            iterations_used=iterations,
+            emit=emit_progress,
+        )
+        if emit_progress and not use_demo_reasoning:
+            self._store.update_agent_status(
+                claim_id,
+                model_used=selected_model,
+                fallback_used=using_fallback,
+            )
 
         if use_demo_reasoning:
             ai_payload = build_demo_payload(request, evidence)
@@ -566,6 +664,23 @@ class ClaimPilotAgentOrchestrator:
                 evidence_json=json.dumps(evidence_payload, indent=2),
                 reference_date=today.isoformat(),
             )
+
+            def _on_gemini_retry(next_attempt: int, max_attempts: int, _delay: float, _decision) -> None:
+                step_map["coverage_assessment"].retry_count += 1
+                self._emit_step(
+                    claim_id,
+                    step_map,
+                    "coverage_assessment",
+                    status="retrying",
+                    action_summary=f"Reconnecting to the AI service — retrying request (attempt {next_attempt} of {max_attempts}).",
+                    iterations_used=iterations,
+                    emit=emit_progress,
+                )
+
+            def _is_cancelled() -> bool:
+                rec = self._store.get(claim_id)
+                return bool(rec is not None and rec.cancel_event.is_set())
+
             try:
                 ai_payload = self._gemini.generate_structured(
                     system_prompt=ELIGIBILITY_SYSTEM_PROMPT,
@@ -573,6 +688,9 @@ class ClaimPilotAgentOrchestrator:
                     response_schema=_GeminiEligibilityPayload,
                     temperature=0.1,
                     max_output_tokens=2500,
+                    model_override=selected_model if using_fallback else None,
+                    on_retry=_on_gemini_retry,
+                    cancel_check=_is_cancelled,
                 )
             except AppError as exc:
                 self._emit_step(
@@ -581,7 +699,7 @@ class ClaimPilotAgentOrchestrator:
                     "coverage_assessment",
                     status="failed",
                     error_message=exc.message,
-                    result_summary="AI eligibility reasoning failed; retrieved sources are preserved.",
+                    result_summary="AI eligibility reasoning failed; retrieved sources are preserved for retry.",
                     iterations_used=iterations,
                     emit=emit_progress,
                 )

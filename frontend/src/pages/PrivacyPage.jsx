@@ -1,10 +1,10 @@
-import { AlertTriangle, Database, FileText, Lock, Server, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Database, FileText, Lock, Server, ShieldCheck } from 'lucide-react';
 import { useDocumentMeta } from '../hooks/useDocumentMeta';
 
 export function PrivacyPage() {
   useDocumentMeta({
     title: 'Privacy Policy & Terms',
-    description: 'How ClaimPilot AI stores information, protects accounts, handles external AI processing, and manages data retention.',
+    description: 'How ClaimPilot AI collects, uses, processes, and stores your information and your privacy controls.',
   });
 
   return (
@@ -16,12 +16,11 @@ export function PrivacyPage() {
             Privacy, Storage &amp; Terms
           </h1>
           <p className="lp-lead">
-            A clear explanation of what information ClaimPilot AI stores, why it is stored, how third-party AI and
-            search services are used, and the controls currently available to you.
+            A clear, plain-language explanation of what information ClaimPilot AI collects, how documents are processed,
+            how data is shared with service providers, and the privacy controls available to you.
           </p>
         </header>
 
-        {/* Detailed Storage & Retention section accurately reflecting actual backend behaviour */}
         <article className="card stack-md" style={{ padding: 'clamp(1.5rem, 3vw, 2.25rem)' }}>
           <div className="inline-actions" style={{ gap: 10 }}>
             <Database size={20} color="var(--text)" aria-hidden="true" />
@@ -29,71 +28,67 @@ export function PrivacyPage() {
           </div>
 
           <p className="text-sm" style={{ color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-            ClaimPilot AI separates registered user workspaces from temporary guest sessions. Below is an accurate
-            description of how each category of data is currently handled by the application.
+            ClaimPilot AI separates registered user accounts from temporary guest sessions. The sections below explain
+            what is stored and how long it is kept.
           </p>
 
           <div className="stack-md" style={{ borderTop: '1px solid var(--border)', paddingTop: 18 }}>
             <section className="stack-sm" style={{ gap: 6 }}>
-              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>What we store &amp; why</h3>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Information we collect &amp; why</h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                For registered accounts, the application stores your profile (name, email address, optional phone number,
-                country, and theme/notification preferences), hashed password, active session records, registered product
-                details, uploaded documents, claim drafts, investigation results, source references, and reminders in the
-                application database. This information is stored so you can manage your product passport, revisit claim
-                history, and reuse uploaded invoices across future claims.
+                For registered accounts, we store your name, email address, optional contact number, country, display and
+                notification preferences, hashed password, active session records, registered product details, uploaded
+                documents, claim drafts, investigation results, source references, and warranty reminders. This lets you
+                manage products, review claim history, and reuse saved invoices across future claims.
               </p>
             </section>
 
             <section className="stack-sm" style={{ gap: 6, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
-              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Uploaded invoices &amp; supporting documents</h3>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Uploaded invoices &amp; document processing</h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                When you upload a document to your account Vault or Product Passport, image files are validated and
-                re-encoded before storage, and files are placed in a protected storage directory outside publicly
-                accessible static folders. Documents are served only through authenticated endpoints that verify account
-                ownership. In the standalone guest workflow, uploaded invoice bytes are processed in memory during
-                extraction and are not saved to your permanent account Vault.
+                Documents uploaded to your account Vault or Product Passport are validated before storage and stored in a
+                protected area outside publicly accessible web paths. Image uploads are re-encoded to strip metadata.
+                Access requires an authenticated session linked to your account. In guest sessions, uploaded invoice files
+                are processed in memory during extraction and are not saved to a permanent account Vault.
               </p>
             </section>
 
             <section className="stack-sm" style={{ gap: 6, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
-              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Extracted invoice data, claim history &amp; reports</h3>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Extracted details, claim history &amp; reports</h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                Extracted invoice fields (including any manual edits you make), reported issue descriptions, research
-                sources, agent activity logs, assessment snapshots, and claim status history are retained inside your
-                account in the database. When you generate a Warranty Claim Report PDF, the report snapshot is stored
-                alongside the claim version history in the database; the PDF file itself is rendered dynamically on
-                download.
+                Extracted invoice fields (including edits you make), reported issue descriptions, retrieved policy
+                references, agent progress summaries, assessment snapshots, and claim status history are kept inside your
+                account. Warranty Claim Report PDFs are generated dynamically from the saved claim snapshot when you
+                download them.
               </p>
             </section>
 
             <section className="stack-sm" style={{ gap: 6, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
-              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Temporary guest &amp; processing data</h3>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Temporary guest &amp; cache data</h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                Guest demonstration sessions are held in bounded server memory rather than saved to a registered user
-                account, and expire automatically after the configured session TTL (default: 120 minutes) or when the
-                backend service restarts. Non-personal manufacturer policy search snippets may also be cached briefly in
-                memory (default TTL: 60 minutes) without storing customer names, invoice numbers, or seller details.
+                Guest sessions remain temporary and expire automatically after inactivity (default: 120 minutes) or when
+                the service restarts. General, non-personal manufacturer policy snippets may be cached briefly (default:
+                60 minutes) without including customer names, invoice numbers, or seller details.
               </p>
             </section>
 
             <section className="stack-sm" style={{ gap: 6, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
-              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Retention duration &amp; deletion</h3>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Retention, export &amp; deletion controls</h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                Registered account records and Vault documents do not have an automated expiry timer — they remain stored
-                until you delete an individual product, document, claim, or your entire account from Settings. Deleting
-                your account removes your database records and triggers removal of associated Vault files that are no
-                longer referenced. You can also export your account data as JSON at any time from Settings.
+                Registered account records do not currently have an automatic expiration period — they remain available
+                until you delete individual items (products, documents, or claims) or delete your account in Settings.
+                Deleting your account removes associated profile records and triggers removal of unreferenced uploaded
+                files. You can export your account data as JSON from Settings at any time.
               </p>
             </section>
 
             <section className="stack-sm" style={{ gap: 6, borderTop: '1px solid var(--border-subtle)', paddingTop: 16 }}>
-              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Operational limitations</h3>
+              <h3 style={{ fontSize: '0.98rem', fontWeight: 700 }}>Security considerations</h3>
               <p className="text-sm" style={{ color: 'var(--text-secondary)', lineHeight: 1.65 }}>
-                No formal regulatory compliance certification or independent third-party audit is claimed. Uploaded
-                invoice files are not encrypted at rest by the application itself beyond host-level filesystem
-                protections. On ephemeral free-tier hosting environments without a mounted persistent volume, server
-                restarts or redeployments may clear stored database records and uploaded files.
+                We apply industry-standard password hashing, session validation, CSRF protection, and ownership checks on
+                protected requests. No system can guarantee absolute security, and uploaded files are not additionally
+                encrypted at rest by the application itself. Avoid uploading unnecessary sensitive personal information
+                on invoices.
               </p>
             </section>
           </div>
@@ -103,26 +98,24 @@ export function PrivacyPage() {
           <div className="card stack-sm">
             <div className="inline-actions"><Lock size={18} color="var(--success)" aria-hidden="true" /><h2 className="card-title">Account Protection</h2></div>
             <p className="text-muted text-sm" style={{ lineHeight: 1.6 }}>
-              Passwords are hashed with Argon2id. Authenticated sessions use SHA-256-hashed opaque tokens stored in
-              HttpOnly SameSite cookies with CSRF token checks on state-changing requests. Backend queries verify
-              account ownership on every protected operation.
+              Passwords are stored as salted cryptographic hashes. Sessions use secure HttpOnly cookies and CSRF tokens
+              on state-changing requests, with strict ownership verification for every protected resource.
             </p>
           </div>
           <div className="card stack-sm">
-            <div className="inline-actions"><Server size={18} color="var(--text)" aria-hidden="true" /><h2 className="card-title">External AI &amp; Research Services</h2></div>
+            <div className="inline-actions"><Server size={18} color="var(--text)" aria-hidden="true" /><h2 className="card-title">Service Providers &amp; AI Processing</h2></div>
             <p className="text-muted text-sm" style={{ lineHeight: 1.6 }}>
-              Your data does not remain strictly local during investigation. Invoice extraction and eligibility reasoning
-              send relevant content to the Google Gemini API, and warranty research sends product-level queries (with
-              invoice numbers, prices, and seller names stripped) to the Tavily Search API. API credentials stay strictly
-              on the backend.
+              Your content is not processed exclusively on your device. Invoice extraction and eligibility reasoning send
+              relevant data to Google Gemini, and warranty research sends product-level queries (with invoice numbers,
+              prices, and seller names removed) to Tavily Search.
             </p>
           </div>
         </div>
 
         <div className="card stack-sm">
-          <div className="inline-actions"><AlertTriangle size={18} color="var(--warning)" aria-hidden="true" /><h2 className="card-title">Responsible AI Boundaries</h2></div>
+          <div className="inline-actions"><ShieldCheck size={18} color="var(--text)" aria-hidden="true" /><h2 className="card-title">Responsible AI Boundaries</h2></div>
           <p className="text-muted text-sm" style={{ lineHeight: 1.6 }}>
-            ClaimPilot AI never guarantees warranty approval, never fabricates source citations, and never sends emails
+            ClaimPilot AI never guarantees warranty approval, never fabricates citations, and never sends emails
             automatically. Uploaded documents and retrieved webpages are treated as untrusted data to reduce prompt
             injection risks.
           </p>
@@ -137,12 +130,11 @@ export function PrivacyPage() {
           </p>
         </div>
 
-        <div className="alert alert-warning">
-          <ShieldAlert size={18} className="alert-icon" aria-hidden="true" />
-          <div className="alert-content">
-            <strong>Hosting &amp; database note:</strong> The current database and file storage architecture is suited
-            for demonstration and moderate usage. Dedicated managed database hosting and object storage are recommended
-            before scaling to public multi-user production traffic.
+        <div className="alert alert-info">
+          <AlertTriangle size={18} className="alert-icon" aria-hidden="true" />
+          <div className="alert-content text-sm">
+            <strong>Privacy choices:</strong> You remain in control of what you upload, what you edit, and whether you
+            send any drafted email. You can review, export, or delete your account information anytime in Settings.
           </div>
         </div>
       </div>

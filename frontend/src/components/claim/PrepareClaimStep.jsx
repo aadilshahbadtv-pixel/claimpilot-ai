@@ -11,10 +11,13 @@ import {
   Loader2,
   AlertTriangle,
   Download,
+  ExternalLink,
   ShieldQuestion,
 } from 'lucide-react';
 import { useClaim } from '../../context/ClaimContext';
+import { useTheme } from '../../context/ThemeContext';
 import { api } from '../../services/api';
+import { buildGmailComposeUrl, buildMailtoLaunch, downloadEmlDraft } from '../../utils/emailUtils';
 import { copyToClipboard, formatReportAsText, isSafeExternalUrl } from '../../utils/formatters';
 
 const EMAIL_PURPOSES = [
@@ -38,9 +41,11 @@ export function PrepareClaimStep() {
     error,
     setStep,
   } = useClaim();
+  const { resolved } = useTheme();
 
   const [activeTab, setActiveTab] = useState('report'); // report | email | rejection
   const [copiedKey, setCopiedKey] = useState(null);
+  const [mailtoNotice, setMailtoNotice] = useState('');
   const [rejectionText, setRejectionText] = useState('');
   const [rejectionDate, setRejectionDate] = useState('');
 
@@ -166,7 +171,7 @@ export function PrepareClaimStep() {
                   <Printer size={15} aria-hidden="true" />
                   <span>Print View</span>
                 </button>
-                <a href={api.getReportPdfUrl(assessment.claim_id)} className="btn btn-primary btn-sm" download>
+                <a href={api.getReportPdfUrl(assessment.claim_id, resolved)} className="btn btn-primary btn-sm" download>
                   <Download size={15} aria-hidden="true" />
                   <span>Download Warranty Claim Report PDF</span>
                 </a>
@@ -313,19 +318,92 @@ export function PrepareClaimStep() {
               )}
             </button>
             {emailDraft.generated && (
-              <button
-                type="button"
-                className="btn btn-secondary"
-                onClick={() => handleCopy('full-email', `Subject: ${emailDraft.subject}\n\n${emailDraft.body}`)}
-              >
-                {copiedKey === 'full-email' ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
-                <span>{copiedKey === 'full-email' ? 'Copied Full Email' : 'Copy Complete Email'}</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => {
+                    const launch = buildMailtoLaunch({
+                      recipient: emailDraft.recipient,
+                      subject: emailDraft.subject,
+                      body: emailDraft.body,
+                    });
+                    if (!launch.recipientValid) {
+                      setMailtoNotice('The recipient email format looks invalid. Clear or fix it before opening your mail client.');
+                      return;
+                    }
+                    if (launch.isTooLong) {
+                      setMailtoNotice('This draft is too long for a mailto link, so only the recipient and subject were pre-filled. Use "Copy Complete Email", "Download .eml Draft", or Gmail Compose below.');
+                    } else {
+                      setMailtoNotice('Opening your default mail app. Remember to manually attach your downloaded Warranty Claim Report PDF before sending.');
+                    }
+                    window.location.href = launch.url;
+                  }}
+                >
+                  <Mail size={15} aria-hidden="true" />
+                  <span>Open Mail Client</span>
+                </button>
+                <a
+                  href={buildGmailComposeUrl({
+                    recipient: emailDraft.recipient,
+                    subject: emailDraft.subject,
+                    body: emailDraft.body,
+                  })}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-secondary"
+                >
+                  <ExternalLink size={15} aria-hidden="true" />
+                  <span>Open Gmail Compose</span>
+                </a>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() =>
+                    downloadEmlDraft({
+                      recipient: emailDraft.recipient,
+                      subject: emailDraft.subject,
+                      body: emailDraft.body,
+                      filename: `Claim_Email_${assessment.claim_reference || 'draft'}.eml`,
+                    })
+                  }
+                >
+                  <Download size={15} aria-hidden="true" />
+                  <span>Download .eml Draft</span>
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-secondary"
+                  onClick={() => handleCopy('full-email', `Subject: ${emailDraft.subject}\n\n${emailDraft.body}`)}
+                >
+                  {copiedKey === 'full-email' ? <Check size={15} color="var(--success)" /> : <Copy size={15} />}
+                  <span>{copiedKey === 'full-email' ? 'Copied Full Email' : 'Copy Email'}</span>
+                </button>
+              </>
             )}
           </div>
 
+          {mailtoNotice && (
+            <div className="alert alert-info" role="status">
+              <AlertTriangle size={16} className="alert-icon" aria-hidden="true" />
+              <div className="alert-content text-sm">{mailtoNotice}</div>
+            </div>
+          )}
+
           {emailDraft.generated && (
             <>
+              {emailDraft.recipient && (
+                <div className="inline-actions" style={{ justifyContent: 'space-between', padding: '10px 12px', border: '1px solid var(--border)', borderRadius: 'var(--radius-sm)', background: 'var(--surface-subtle)' }}>
+                  <span className="text-sm"><strong>Recipient:</strong> {emailDraft.recipient}</span>
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => handleCopy('recipient', emailDraft.recipient)}>
+                    {copiedKey === 'recipient' ? <Check size={14} color="var(--success)" /> : <Copy size={14} />}
+                    <span>{copiedKey === 'recipient' ? 'Copied' : 'Copy Recipient'}</span>
+                  </button>
+                </div>
+              )}
+              <div className="text-sm text-muted">
+                Note: Browser mail links cannot attach files automatically. Please manually attach your downloaded Warranty Claim Report PDF (and invoice/photos) before sending.
+              </div>
               <label className="field">
                 <span className="field-label">
                   <span>Subject</span>

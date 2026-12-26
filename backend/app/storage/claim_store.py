@@ -14,8 +14,21 @@ from app.schemas.claim import (
     ClaimEmailResponse,
     ClaimReportResponse,
     ClarificationQuestion,
+    EvidenceRecord,
 )
 from app.schemas.invoice import ExtractedInvoice, InvoiceUploadResponse
+
+
+@dataclass
+class ResearchCheckpoint:
+    fingerprint: str
+    evidence: List[EvidenceRecord] = field(default_factory=list)
+    queries: List[str] = field(default_factory=list)
+    warnings: List[str] = field(default_factory=list)
+    adaptive_decisions: List[str] = field(default_factory=list)
+    extended_warranty_notes: List[str] = field(default_factory=list)
+    has_potential_conflict: bool = False
+    has_official_evidence: bool = False
 
 
 @dataclass
@@ -27,6 +40,7 @@ class ClaimRecord:
     upload_result: InvoiceUploadResponse
     verified_invoice: Optional[ExtractedInvoice] = None
     last_assess_request: Optional[ClaimAssessRequest] = None
+    research_checkpoint: Optional[ResearchCheckpoint] = None
     assessment: Optional[AssessmentResponse] = None
     report: Optional[ClaimReportResponse] = None
     email_drafts: Dict[str, ClaimEmailResponse] = field(default_factory=dict)
@@ -125,6 +139,9 @@ class ClaimStore:
         clarification_questions: Optional[List[ClarificationQuestion]] = None,
         error_message: Optional[str] = None,
         can_retry: Optional[bool] = None,
+        can_retry_fallback: Optional[bool] = None,
+        model_used: Optional[str] = None,
+        fallback_used: Optional[bool] = None,
         assessment_ready: Optional[bool] = None,
     ) -> Optional[AgentStatusResponse]:
         now = self._utcnow()
@@ -158,10 +175,31 @@ class ClaimStore:
                 st.error_message = error_message
             if can_retry is not None:
                 st.can_retry = can_retry
+            if can_retry_fallback is not None:
+                st.can_retry_fallback = can_retry_fallback
+            if model_used is not None:
+                st.model_used = model_used
+            if fallback_used is not None:
+                st.fallback_used = fallback_used
             if assessment_ready is not None:
                 st.assessment_ready = assessment_ready
             rec.updated_at = now
             return st.model_copy(deep=True)
+
+    def save_research_checkpoint(self, claim_id: str, checkpoint: ResearchCheckpoint) -> None:
+        now = self._utcnow()
+        with self._lock:
+            rec = self._claims.get(claim_id)
+            if rec is not None:
+                rec.research_checkpoint = checkpoint
+                rec.updated_at = now
+
+    def get_research_checkpoint(self, claim_id: str) -> Optional[ResearchCheckpoint]:
+        with self._lock:
+            rec = self._claims.get(claim_id)
+            if rec is None:
+                return None
+            return rec.research_checkpoint
 
     def save_pending_request(self, claim_id: str, request: ClaimAssessRequest) -> None:
         now = self._utcnow()

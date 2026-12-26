@@ -129,6 +129,7 @@ export function ClaimProvider({ children }) {
 
   const requestSeqRef = useRef(0);
   const pollTimerRef = useRef(null);
+  const assessInFlightRef = useRef(false);
 
   const stopPolling = useCallback(() => {
     if (pollTimerRef.current) {
@@ -343,22 +344,28 @@ export function ClaimProvider({ children }) {
             setReport(null);
             setRejectionResult(null);
             setLoading((prev) => ({ ...prev, assess: false }));
+            assessInFlightRef.current = false;
             setStep(5);
           } else if (st.run_state === 'requires_user_input') {
             stopPolling();
             setLoading((prev) => ({ ...prev, assess: false }));
+            assessInFlightRef.current = false;
           } else if (st.run_state === 'failed' || st.run_state === 'cancelled') {
             stopPolling();
             setLoading((prev) => ({ ...prev, assess: false }));
+            assessInFlightRef.current = false;
             setError({
               scope: 'assess',
               message: st.error_message || 'The agent run could not be completed.',
+              retryable: Boolean(st.can_retry),
+              fallbackEligible: Boolean(st.can_retry_fallback),
             });
           }
         } catch (err) {
           stopPolling();
           setLoading((prev) => ({ ...prev, assess: false }));
-          setError({ scope: 'assess', message: err.message, code: err.code });
+          assessInFlightRef.current = false;
+          setError({ scope: 'assess', message: err.message, code: err.code, retryable: Boolean(err.retryable) });
         }
       };
 
@@ -368,11 +375,13 @@ export function ClaimProvider({ children }) {
     [stopPolling]
   );
 
-  const runAssessment = useCallback(async () => {
+  const runAssessment = useCallback(async ({ useFallbackModel = false } = {}) => {
     if (!claimId) {
       setError({ scope: 'assess', message: 'Missing claim session. Please upload your invoice again.' });
       return false;
     }
+    if (assessInFlightRef.current) return false;
+    assessInFlightRef.current = true;
     const seq = ++requestSeqRef.current;
     stopPolling();
     setError(null);
@@ -395,6 +404,7 @@ export function ClaimProvider({ children }) {
           extended_warranty_provider: issueDetails.extended_warranty_provider.trim() || null,
         },
         user_modified_fields: userModifiedFields,
+        use_fallback_model: Boolean(useFallbackModel),
       };
       const initialStatus = await api.startAgent(payload);
       if (seq !== requestSeqRef.current) return false;
@@ -403,8 +413,9 @@ export function ClaimProvider({ children }) {
       return true;
     } catch (err) {
       if (seq !== requestSeqRef.current) return false;
+      assessInFlightRef.current = false;
       setLoading((prev) => ({ ...prev, assess: false }));
-      setError({ scope: 'assess', message: err.message, code: err.code });
+      setError({ scope: 'assess', message: err.message, code: err.code, retryable: Boolean(err.retryable) });
       return false;
     }
   }, [claimId, correctedInvoice, issueDescription, issueDetails, userModifiedFields, pollAgentUntilDone, stopPolling]);
@@ -445,6 +456,7 @@ export function ClaimProvider({ children }) {
       // ignore
     }
     stopPolling();
+    assessInFlightRef.current = false;
     setLoading((prev) => ({ ...prev, assess: false }));
   }, [claimId, stopPolling]);
 
@@ -549,6 +561,7 @@ export function ClaimProvider({ children }) {
     const oldClaimId = claimId;
     requestSeqRef.current += 1;
     stopPolling();
+    assessInFlightRef.current = false;
     setClaimId(null);
     setIsDemoClaim(false);
     setIsSyntheticSample(false);
